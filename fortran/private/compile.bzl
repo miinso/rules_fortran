@@ -252,6 +252,7 @@ def _module_pass(ctx, toolchain, srcs, modules_from_deps):
         outputs = [order, empty],
         mnemonic = "FortranModuleOrder",
         progress_message = "Ordering Fortran modules of %{label}",
+        toolchain = None,
     )
 
     args = ctx.actions.args()
@@ -292,6 +293,7 @@ def _module_pass(ctx, toolchain, srcs, modules_from_deps):
         outputs = [module_dir],
         mnemonic = "FortranModules",
         progress_message = "Building Fortran modules of %{label}",
+        toolchain = "@rules_fortran//fortran:toolchain_type",
     )
     return module_dir
 
@@ -390,6 +392,7 @@ def compile_fortran(ctx, toolchain, src, modules, copts, defines = [], includes 
         outputs = [obj, module_output_dir],
         mnemonic = "FortranCompile",
         progress_message = "Compiling Fortran {}".format(src.short_path),
+        toolchain = "@rules_fortran//fortran:toolchain_type",
     )
 
     return CompileResultInfo(
