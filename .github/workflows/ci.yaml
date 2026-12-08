@@ -67,6 +67,9 @@ jobs:
         # lapack: only our four small tests here; the netlib suite (//lapack:all)
         # runs weekly in lapack.yaml
         run: cd examples && bazel test //basic:all //blas:all //interop:all //omp:all //lapack:lu //lapack:chol //lapack:svd //lapack:mixed --verbose_failures --test_output=all
+      - name: Analyze with auto exec groups
+        # --nobuild: this checks that every action declares its toolchain
+        run: bazel build --nobuild --incompatible_auto_exec_groups //... --verbose_failures
       - name: Run wasm32 tests
         run: cd examples && bazel test --config=wasm //wasm:hello_wasm_test //wasm:full_wasm_test //wasm:omp_hello_wasm_test --verbose_failures --test_output=all
 

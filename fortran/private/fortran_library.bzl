@@ -50,6 +50,7 @@ def _fortran_library_impl(ctx):
             outputs = [archive],
             mnemonic = "FortranArchive",
             progress_message = "Creating Fortran archive {}".format(archive.short_path),
+            toolchain = "@rules_fortran//fortran:toolchain_type",
         )
 
     # DefaultInfo: just a list of files built when building this target (`*.a` + `*.mod` directories)

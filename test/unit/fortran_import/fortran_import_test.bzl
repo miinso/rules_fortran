@@ -30,6 +30,7 @@ def _prebuilt_impl(ctx):
         inputs = depset([src], transitive = [toolchain.all_files]),
         outputs = [mod, obj],
         mnemonic = "TestPrebuiltCompile",
+        toolchain = "//fortran:toolchain_type",
     )
     ctx.actions.run(
         executable = toolchain.archiver,
@@ -37,6 +38,7 @@ def _prebuilt_impl(ctx):
         inputs = [obj],
         outputs = [lib],
         mnemonic = "TestPrebuiltArchive",
+        toolchain = "//fortran:toolchain_type",
     )
     return [
         DefaultInfo(files = depset([mod, lib])),

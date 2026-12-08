@@ -178,6 +178,7 @@ def fortran_executable_impl(ctx, mnemonic, kind):
         mnemonic = mnemonic,
         progress_message = "Linking Fortran {} {}".format(kind, executable.short_path),
         use_default_shell_env = True,
+        toolchain = "@rules_fortran//fortran:toolchain_type",
     )
 
     # Create runfiles
