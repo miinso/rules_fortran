@@ -44,7 +44,8 @@ bzl_library(
     deps = [
         "//fortran/private:macos",
         "//fortran/private:providers",
-        "@rules_cc//cc/common",  # for stardoc
+        "@rules_cc//cc/common:cc_common",  # for stardoc
+        "@rules_cc//cc/common:cc_info",  # for stardoc
     ],
 )
 

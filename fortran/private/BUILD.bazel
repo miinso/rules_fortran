@@ -20,7 +20,7 @@ bzl_library(
     deps = [
         ":providers",
         "@rules_cc//cc:find_cc_toolchain_bzl",  # for stardoc
-        "@rules_cc//cc/common",  # for stardoc
+        "@rules_cc//cc/common:cc_info",  # for stardoc
     ],
 )
 
@@ -39,7 +39,8 @@ bzl_library(
         ":compile",
         ":providers",
         "@rules_cc//cc:find_cc_toolchain_bzl",  # for stardoc
-        "@rules_cc//cc/common",  # for stardoc
+        "@rules_cc//cc/common:cc_common",  # for stardoc
+        "@rules_cc//cc/common:cc_info",  # for stardoc
     ],
 )
 
