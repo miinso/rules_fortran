@@ -1,265 +1,220 @@
 """Unit tests for linking behavior."""
 
-load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
+load("@rules_testing//lib:analysis_test.bzl", "analysis_test", "test_suite")
+load("@rules_testing//lib:truth.bzl", "matching")
+load("@rules_testing//lib:util.bzl", "util")
 load("//fortran:defs.bzl", "fortran_binary", "fortran_library")
 
 # a flag no toolchain adds by itself (linux/macos toolchains already pass
 # -lpthread, which made presence checks vacuous there)
 _LINKOPT = "-lrules_fortran_test_marker"
 
-def _linkopts_propagate_to_binary_test_impl(ctx):
-    """Test that linkopts from library propagate to binary link action."""
-    env = analysistest.begin(ctx)
-    target = analysistest.target_under_test(env)
+# shared by most scenarios: a library with a source and the linkopt
+_LIB_WITH_LINKOPT = "linking_lib_with_linkopt"
 
-    actions = analysistest.target_actions(env)
-    link_actions = [a for a in actions if "Link" in a.mnemonic]
-
-    asserts.true(
-        env,
-        len(link_actions) > 0,
-        "Expected at least one link action",
+def _fixtures():
+    util.helper_target(
+        fortran_library,
+        name = _LIB_WITH_LINKOPT,
+        srcs = ["lib.f90"],
+        linkopts = [_LINKOPT],
     )
 
-    # Check that linkopts appear in link action
-    link_action = link_actions[0]
-    action_str = str(link_action.argv)
+# ----- then-steps, shared between scenarios -----
 
-    has_linkopt = _LINKOPT in action_str
+def _link_line_has_linkopt(env, target):
+    env.expect.that_target(target).action_named("FortranLink").argv().contains(_LINKOPT)
 
-    asserts.true(
-        env,
-        has_linkopt,
-        "Expected linkopts from library to appear in binary link action",
-    )
+def _link_line_has_linkopt_once(env, target):
+    env.expect.that_target(target).action_named("FortranLink").argv().transform(
+        "args equal to the linkopt",
+        filter = lambda arg: arg == _LINKOPT,
+    ).contains_exactly([_LINKOPT])
 
-    return analysistest.end(env)
-
-linkopts_propagate_to_binary_test = analysistest.make(
-    _linkopts_propagate_to_binary_test_impl,
-)
-
-def _linkopts_appear_once_test_impl(ctx):
-    """Test that a linkopt reached through several paths is passed to the linker once."""
-    env = analysistest.begin(ctx)
-
-    actions = analysistest.target_actions(env)
-    link_actions = [a for a in actions if "Link" in a.mnemonic]
-    asserts.true(env, len(link_actions) > 0, "Expected at least one link action")
-
-    count = len([arg for arg in link_actions[0].argv if arg == _LINKOPT])
-    asserts.equals(env, 1, count, "Expected {} exactly once in link action".format(_LINKOPT))
-
-    return analysistest.end(env)
-
-linkopts_appear_once_test = analysistest.make(
-    _linkopts_appear_once_test_impl,
-)
-
-def _linkopts_in_ccinfo_test_impl(ctx):
-    """Test that fortran_library linkopts are carried by CcInfo, so cc rules see them too."""
-    env = analysistest.begin(ctx)
-    target = analysistest.target_under_test(env)
-
+def _ccinfo_has_linkopt(env, target):
     flags = []
     for linker_input in target[CcInfo].linking_context.linker_inputs.to_list():
         flags.extend(linker_input.user_link_flags)
+    env.expect.that_collection(flags, expr = "CcInfo user_link_flags").contains(_LINKOPT)
 
-    asserts.true(env, _LINKOPT in flags, "Expected {} in CcInfo user_link_flags".format(_LINKOPT))
+# ----- scenarios -----
 
-    return analysistest.end(env)
-
-linkopts_in_ccinfo_test = analysistest.make(
-    _linkopts_in_ccinfo_test_impl,
-)
-
-def _transitive_libs_linked_test_impl(ctx):
-    """Test that transitive libraries are included in link action."""
-    env = analysistest.begin(ctx)
-    target = analysistest.target_under_test(env)
-
-    actions = analysistest.target_actions(env)
-    link_actions = [a for a in actions if "Link" in a.mnemonic]
-
-    asserts.true(
-        env,
-        len(link_actions) > 0,
-        "Expected at least one link action",
+# Scenario: a library's linkopt reaches the binary that depends on it
+# Given a library with a linkopt
+# When a binary depends on that library
+# Then the linkopt is on the binary's link line
+def _test_linkopt_reaches_binary(name):
+    util.helper_target(
+        fortran_binary,
+        name = name + "_bin",
+        srcs = ["main.f90"],
+        deps = [_LIB_WITH_LINKOPT],
     )
+    analysis_test(name = name, impl = _link_line_has_linkopt, target = name + "_bin")
 
-    # Check that transitive library appears in link inputs
-    link_action = link_actions[0]
-    action_str = str(link_action.argv)
-
-    # Should have references to both direct and transitive libs
-    has_lib_refs = "lib" in action_str and ".a" in action_str
-
-    asserts.true(
-        env,
-        has_lib_refs,
-        "Expected transitive libraries in link action",
+# Scenario: a linkopt travels through an intermediate library
+# Given a library with a linkopt
+# And a second library that depends on it
+# When a binary depends only on the second library
+# Then the linkopt is on the binary's link line
+def _test_linkopt_travels_through_library(name):
+    util.helper_target(
+        fortran_library,
+        name = name + "_middle",
+        srcs = ["base.f90"],
+        deps = [_LIB_WITH_LINKOPT],
     )
+    util.helper_target(
+        fortran_binary,
+        name = name + "_bin",
+        srcs = ["main.f90"],
+        deps = [name + "_middle"],
+    )
+    analysis_test(name = name, impl = _link_line_has_linkopt, target = name + "_bin")
 
-    return analysistest.end(env)
+# Scenario: a linkopt travels through a library without sources
+# Given a library with a linkopt
+# And a library with no sources that only groups it
+# When a binary depends on the grouping library
+# Then the linkopt is on the binary's link line
+def _test_linkopt_travels_through_aggregator(name):
+    util.helper_target(
+        fortran_library,
+        name = name + "_group",
+        deps = [_LIB_WITH_LINKOPT],
+    )
+    util.helper_target(
+        fortran_binary,
+        name = name + "_bin",
+        srcs = ["main.f90"],
+        deps = [name + "_group"],
+    )
+    analysis_test(name = name, impl = _link_line_has_linkopt, target = name + "_bin")
 
-transitive_libs_linked_test = analysistest.make(
-    _transitive_libs_linked_test_impl,
-)
+# Scenario: a library with a linkopt and no sources still passes it on
+# Given a library with a linkopt and no sources
+# When a binary depends on that library
+# Then the linkopt is on the binary's link line
+def _test_linkopt_of_library_without_sources_reaches_binary(name):
+    util.helper_target(
+        fortran_library,
+        name = name + "_flags",
+        linkopts = [_LINKOPT],
+    )
+    util.helper_target(
+        fortran_binary,
+        name = name + "_bin",
+        srcs = ["main.f90"],
+        deps = [name + "_flags"],
+    )
+    analysis_test(name = name, impl = _link_line_has_linkopt, target = name + "_bin")
+
+# Scenario: a linkopt from one dependency appears once
+# Given a library with a linkopt
+# When a binary depends on that library
+# Then the link line holds the linkopt exactly once
+def _test_linkopt_appears_once(name):
+    util.helper_target(
+        fortran_binary,
+        name = name + "_bin",
+        srcs = ["main.f90"],
+        deps = [_LIB_WITH_LINKOPT],
+    )
+    analysis_test(name = name, impl = _link_line_has_linkopt_once, target = name + "_bin")
+
+# Scenario: a linkopt reached by three paths appears once
+# Given a library with a linkopt
+# And two more libraries that each depend on it
+# When a binary depends on all three
+# Then the link line holds the linkopt exactly once
+def _test_linkopt_reached_by_three_paths_appears_once(name):
+    util.helper_target(
+        fortran_library,
+        name = name + "_middle",
+        srcs = ["base.f90"],
+        deps = [_LIB_WITH_LINKOPT],
+    )
+    util.helper_target(
+        fortran_library,
+        name = name + "_group",
+        deps = [_LIB_WITH_LINKOPT],
+    )
+    util.helper_target(
+        fortran_binary,
+        name = name + "_bin",
+        srcs = ["main.f90"],
+        deps = [
+            name + "_middle",
+            name + "_group",
+            _LIB_WITH_LINKOPT,
+        ],
+    )
+    analysis_test(name = name, impl = _link_line_has_linkopt_once, target = name + "_bin")
+
+# Scenario: cc rules see a library's linkopt
+# Given a library with a linkopt
+# When a rule reads the library's CcInfo
+# Then the linkopt is among its user link flags
+def _test_linkopt_is_in_ccinfo(name):
+    analysis_test(name = name, impl = _ccinfo_has_linkopt, target = _LIB_WITH_LINKOPT)
+
+# Scenario: cc rules see the linkopt of a library without sources
+# Given a library with a linkopt and no sources
+# When a rule reads the library's CcInfo
+# Then the linkopt is among its user link flags
+def _test_linkopt_of_library_without_sources_is_in_ccinfo(name):
+    util.helper_target(
+        fortran_library,
+        name = name + "_flags",
+        linkopts = [_LINKOPT],
+    )
+    analysis_test(name = name, impl = _ccinfo_has_linkopt, target = name + "_flags")
+
+# Scenario: a binary links the archives of its whole dependency chain
+# Given a base library
+# And a middle library that depends on it
+# When a binary depends only on the middle library
+# Then the link action takes both archives as inputs
+def _test_binary_links_transitive_archives(name):
+    util.helper_target(
+        fortran_library,
+        name = name + "_base",
+        srcs = ["base.f90"],
+    )
+    util.helper_target(
+        fortran_library,
+        name = name + "_middle",
+        srcs = ["middle.f90"],
+        deps = [name + "_base"],
+    )
+    util.helper_target(
+        fortran_binary,
+        name = name + "_bin",
+        srcs = ["main.f90"],
+        deps = [name + "_middle"],
+    )
+    analysis_test(name = name, impl = _test_binary_links_transitive_archives_impl, target = name + "_bin")
+
+def _test_binary_links_transitive_archives_impl(env, target):
+    inputs = env.expect.that_target(target).action_named("FortranLink").inputs()
+    inputs.contains_predicate(matching.file_basename_contains(target.label.name[:-len("_bin")] + "_base"))
+    inputs.contains_predicate(matching.file_basename_contains(target.label.name[:-len("_bin")] + "_middle"))
 
 def linking_test_suite(name):
     """Test suite for linking behavior."""
-
-    # Library with linkopts
-    fortran_library(
-        name = "lib_with_linkopts",
-        srcs = ["lib.f90"],
-        linkopts = [_LINKOPT],
-        tags = ["manual"],
-    )
-
-    # Binary using library with linkopts
-    fortran_binary(
-        name = "bin_with_linkopts",
-        srcs = ["main.f90"],
-        deps = [":lib_with_linkopts"],
-        tags = ["manual"],
-    )
-
-    # linkopts one level down: bin -> lib -> lib_with_linkopts
-    fortran_library(
-        name = "lib_over_linkopts",
-        srcs = ["base.f90"],
-        deps = [":lib_with_linkopts"],
-        tags = ["manual"],
-    )
-
-    fortran_binary(
-        name = "bin_with_transitive_linkopts",
-        srcs = ["main.f90"],
-        deps = [":lib_over_linkopts"],
-        tags = ["manual"],
-    )
-
-    # linkopts behind a no-srcs aggregator
-    fortran_library(
-        name = "aggregator_over_linkopts",
-        deps = [":lib_with_linkopts"],
-        tags = ["manual"],
-    )
-
-    fortran_binary(
-        name = "bin_with_aggregated_linkopts",
-        srcs = ["main.f90"],
-        deps = [":aggregator_over_linkopts"],
-        tags = ["manual"],
-    )
-
-    # linkopts on a no-srcs library itself
-    fortran_library(
-        name = "linkopts_only",
-        linkopts = [_LINKOPT],
-        tags = ["manual"],
-    )
-
-    fortran_binary(
-        name = "bin_with_linkopts_only_dep",
-        srcs = ["main.f90"],
-        deps = [":linkopts_only"],
-        tags = ["manual"],
-    )
-
-    # same linkopts reached directly and through two libs
-    fortran_binary(
-        name = "bin_with_diamond_linkopts",
-        srcs = ["main.f90"],
-        deps = [
-            ":lib_over_linkopts",
-            ":aggregator_over_linkopts",
-            ":lib_with_linkopts",
-        ],
-        tags = ["manual"],
-    )
-
-    # Transitive chain for linking
-    fortran_library(
-        name = "base_lib",
-        srcs = ["base.f90"],
-        tags = ["manual"],
-    )
-
-    fortran_library(
-        name = "middle_lib",
-        srcs = ["middle.f90"],
-        deps = [":base_lib"],
-        tags = ["manual"],
-    )
-
-    fortran_binary(
-        name = "bin_with_transitive",
-        srcs = ["main.f90"],
-        deps = [":middle_lib"],
-        tags = ["manual"],
-    )
-
-    # Create tests
-    linkopts_propagate_to_binary_test(
-        name = "linkopts_propagate_to_binary_test",
-        target_under_test = ":bin_with_linkopts",
-    )
-
-    transitive_libs_linked_test(
-        name = "transitive_libs_linked_test",
-        target_under_test = ":bin_with_transitive",
-    )
-
-    linkopts_propagate_to_binary_test(
-        name = "transitive_linkopts_propagate_test",
-        target_under_test = ":bin_with_transitive_linkopts",
-    )
-
-    linkopts_propagate_to_binary_test(
-        name = "aggregated_linkopts_propagate_test",
-        target_under_test = ":bin_with_aggregated_linkopts",
-    )
-
-    linkopts_propagate_to_binary_test(
-        name = "linkopts_only_dep_propagate_test",
-        target_under_test = ":bin_with_linkopts_only_dep",
-    )
-
-    linkopts_appear_once_test(
-        name = "direct_linkopts_appear_once_test",
-        target_under_test = ":bin_with_linkopts",
-    )
-
-    linkopts_appear_once_test(
-        name = "diamond_linkopts_appear_once_test",
-        target_under_test = ":bin_with_diamond_linkopts",
-    )
-
-    linkopts_in_ccinfo_test(
-        name = "linkopts_in_ccinfo_test",
-        target_under_test = ":lib_with_linkopts",
-    )
-
-    linkopts_in_ccinfo_test(
-        name = "linkopts_only_in_ccinfo_test",
-        target_under_test = ":linkopts_only",
-    )
-
-    # Bundle into test suite
-    native.test_suite(
+    _fixtures()
+    test_suite(
         name = name,
         tests = [
-            ":transitive_linkopts_propagate_test",
-            ":aggregated_linkopts_propagate_test",
-            ":linkopts_only_dep_propagate_test",
-            ":direct_linkopts_appear_once_test",
-            ":diamond_linkopts_appear_once_test",
-            ":linkopts_in_ccinfo_test",
-            ":linkopts_only_in_ccinfo_test",
-            ":linkopts_propagate_to_binary_test",
-            ":transitive_libs_linked_test",
+            _test_linkopt_reaches_binary,
+            _test_linkopt_travels_through_library,
+            _test_linkopt_travels_through_aggregator,
+            _test_linkopt_of_library_without_sources_reaches_binary,
+            _test_linkopt_appears_once,
+            _test_linkopt_reached_by_three_paths_appears_once,
+            _test_linkopt_is_in_ccinfo,
+            _test_linkopt_of_library_without_sources_is_in_ccinfo,
+            _test_binary_links_transitive_archives,
         ],
     )
