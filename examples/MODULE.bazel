@@ -10,8 +10,8 @@ module(
     version = "0.0.0",
 )
 
-bazel_dep(name = "bazel_skylib", version = "1.8.2")
-bazel_dep(name = "rules_cc", version = "0.2.17")
+bazel_dep(name = "bazel_skylib", version = "1.9.0")
+bazel_dep(name = "rules_cc", version = "0.2.28")
 
 # TODO: drop git_override once libomp lands in BCR
 bazel_dep(name = "libomp", version = "0.0.0")

@@ -7,7 +7,7 @@ matrix:
     - macos
     - macos_arm64
     - windows
-  bazel: [7.x, 8.x]
+  bazel: [7.x, 8.x, 9.x]
 tasks:
   unit_tests:
     name: "Unit tests"
@@ -26,7 +26,7 @@ bcr_test_module:
       - macos
       - macos_arm64
       - windows
-    bazel: [7.x, 8.x]
+    bazel: [7.x, 8.x, 9.x]
   tasks:
     run_examples:
       name: "Run examples"
