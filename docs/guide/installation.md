@@ -19,7 +19,7 @@ git_override(
 )
 ```
 
-The Flang toolchain registers automatically. No additional setup required.
+The Flang toolchain registers automatically. No additional setup required. To use another compiler, see [Toolchains](/guide/toolchains).
 
 ::: info Flang Toolchain
 rules_fortran downloads prebuilt LLVM Flang binaries from [miinso/flang-releases](https://github.com/miinso/flang-releases). It does not use any system-installed Fortran compiler. No `apt install gfortran`, no "works on my machine."
