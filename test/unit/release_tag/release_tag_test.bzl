@@ -1,27 +1,37 @@
 """Unit tests for reading a flang-releases tag."""
 
-load("@bazel_skylib//lib:unittest.bzl", "asserts", "unittest")
+load("@rules_testing//lib:analysis_test.bzl", "test_suite")
+load("@rules_testing//lib:unit_test.bzl", "unit_test")
 load("//fortran/private:release_tag.bzl", "llvm_version")
 
 # Scenario: a plain tag names its llvm version
-#   Given the tag v21.1.8
-#   When the rules build an archive name from it
-#   Then the name carries 21.1.8
-#
-# Scenario: a second build keeps the archive name of the first
-#   Given the tag v21.1.8.bcr.1
-#   When the rules build an archive name from it
-#   Then the name carries 21.1.8, with no suffix
-def _llvm_version_test_impl(ctx):
-    env = unittest.begin(ctx)
-    asserts.equals(env, "21.1.8", llvm_version("v21.1.8"))
-    asserts.equals(env, "21.1.8", llvm_version("21.1.8"))
-    asserts.equals(env, "21.1.8", llvm_version("v21.1.8.bcr.1"))
-    asserts.equals(env, "21.1.8", llvm_version("v21.1.8.bcr.12"))
-    asserts.equals(env, "22.1.0-rc1", llvm_version("v22.1.0-rc1"))
-    return unittest.end(env)
+# Given the tags v21.1.8, 21.1.8 and v22.1.0-rc1
+# When the rules read the llvm version from each tag
+# Then each tag gives its version without the leading v
+def _test_plain_tag_names_its_llvm_version(name):
+    unit_test(name = name, impl = _plain_tag_names_its_llvm_version)
 
-_llvm_version_test = unittest.make(_llvm_version_test_impl)
+def _plain_tag_names_its_llvm_version(env):
+    env.expect.that_str(llvm_version("v21.1.8")).equals("21.1.8")
+    env.expect.that_str(llvm_version("21.1.8")).equals("21.1.8")
+    env.expect.that_str(llvm_version("v22.1.0-rc1")).equals("22.1.0-rc1")
+
+# Scenario: a second build keeps the llvm version of the first
+# Given the tags v21.1.8.bcr.1 and v21.1.8.bcr.12
+# When the rules read the llvm version from each tag
+# Then both give 21.1.8, with no suffix
+def _test_second_build_keeps_llvm_version(name):
+    unit_test(name = name, impl = _second_build_keeps_llvm_version)
+
+def _second_build_keeps_llvm_version(env):
+    env.expect.that_str(llvm_version("v21.1.8.bcr.1")).equals("21.1.8")
+    env.expect.that_str(llvm_version("v21.1.8.bcr.12")).equals("21.1.8")
 
 def release_tag_test_suite(name):
-    unittest.suite(name, _llvm_version_test)
+    test_suite(
+        name = name,
+        tests = [
+            _test_plain_tag_names_its_llvm_version,
+            _test_second_build_keeps_llvm_version,
+        ],
+    )
