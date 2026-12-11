@@ -1,5 +1,7 @@
 """Repository rules for downloading prebuilt Flang binaries."""
 
+load("//fortran/private:release_tag.bzl", "llvm_version")
+
 # Supported platforms and their target triples
 PLATFORMS = {
     "linux_aarch64": "aarch64-unknown-linux-gnu",
@@ -119,7 +121,9 @@ def _flang_repository_impl(repository_ctx):
     target_triple, os_type, _ = _get_platform_info(repository_ctx)
 
     version = repository_ctx.attr.version
-    version_no_prefix = version[1:] if version.startswith("v") else version
+
+    # a second build (v21.1.8.bcr.1) keeps the archive names of the first
+    version_no_prefix = llvm_version(version)
 
     file_ext = "zip" if os_type == "windows" else "tar.gz"
     filename = "flang+llvm-{}-{}.{}".format(version_no_prefix, target_triple, file_ext)

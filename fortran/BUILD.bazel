@@ -30,6 +30,7 @@ bzl_library(
 bzl_library(
     name = "repositories",
     srcs = ["repositories.bzl"],
+    deps = ["//fortran/private:release_tag"],
 )
 
 bzl_library(
