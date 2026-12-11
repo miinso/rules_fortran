@@ -60,7 +60,7 @@ jobs:
       - name: Resolve repository cache
         run: echo "REPOSITORY_CACHE=$(bazel info repository_cache)" >> "$GITHUB_ENV"
       - name: Run unit and integration tests
-        run: bazel test //test/... //test/integration:basic_test --sandbox_writable_path="$REPOSITORY_CACHE" --verbose_failures --test_output=all
+        run: bazel test //test/... //test/integration:basic_test //test/integration:own_toolchain_test --sandbox_writable_path="$REPOSITORY_CACHE" --verbose_failures --test_output=all
       - name: Run bcr smoke module
         run: cd e2e/smoke && bazel test //... --verbose_failures --test_output=all
       - name: Run examples

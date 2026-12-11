@@ -47,6 +47,7 @@ export default defineConfig({
           { text: 'Installation', link: '/guide/installation' },
           { text: 'Quick Start', link: '/guide/quick-start' },
           { text: 'Concepts', link: '/guide/concepts' },
+          { text: 'Toolchains', link: '/guide/toolchains' },
           { text: 'Contributing', link: '/guide/contributing' }
         ]
       },

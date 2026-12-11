@@ -17,3 +17,13 @@ rules_fortran_integration_test(
     ],
     test_script = "basic_test.sh",
 )
+
+rules_fortran_integration_test(
+    name = "own_toolchain_test",
+    size = "large",
+    tags = [
+        "manual",
+        "requires-network",
+    ],
+    test_script = "own_toolchain_test.sh",
+)
