@@ -12,6 +12,8 @@ Add emsdk to your `MODULE.bazel`:
 bazel_dep(name = "emsdk", version = "7.0.5")
 ```
 
+This is the version CI runs the wasm32 tests with. rules_fortran itself pins no emsdk, so another version is yours to pick.
+
 ## 3.A. Hello World
 
 ```
