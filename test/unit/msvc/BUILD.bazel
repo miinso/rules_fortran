@@ -1,0 +1,5 @@
+"""Unit tests for the MSVC C runtime that Fortran follows on Windows."""
+
+load(":msvc_test.bzl", "msvc_test_suite")
+
+msvc_test_suite(name = "msvc_test")

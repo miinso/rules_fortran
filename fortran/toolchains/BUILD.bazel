@@ -162,6 +162,12 @@ fortran_toolchain(
     linker = "@flang_windows_x86_64//:flang-new",
     linker_flags = [],
     module_flag_format = "-J{}",
+    msvc_runtime_libraries = {
+        "@flang_windows_x86_64//:msvc_runtime_dll": "dll",
+        "@flang_windows_x86_64//:msvc_runtime_dll_dbg": "dll_dbg",
+        "@flang_windows_x86_64//:msvc_runtime_static": "static",
+        "@flang_windows_x86_64//:msvc_runtime_static_dbg": "static_dbg",
+    },
     runtime_libraries = ["@flang_windows_x86_64//:runtime_libraries"],
     tool_deps = ["@flang_windows_x86_64//:compiler_files"],
 )

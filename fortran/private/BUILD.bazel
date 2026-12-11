@@ -10,6 +10,11 @@ bzl_library(
 )
 
 bzl_library(
+    name = "msvc",
+    srcs = ["msvc.bzl"],
+)
+
+bzl_library(
     name = "release_tag",
     srcs = ["release_tag.bzl"],
 )
