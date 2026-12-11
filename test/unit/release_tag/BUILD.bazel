@@ -1,0 +1,5 @@
+"""Unit tests for reading a flang-releases tag."""
+
+load(":release_tag_test.bzl", "release_tag_test_suite")
+
+release_tag_test_suite(name = "release_tag_test")
