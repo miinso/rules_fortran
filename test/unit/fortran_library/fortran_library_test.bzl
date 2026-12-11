@@ -3,8 +3,7 @@
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test", "test_suite")
 load("@rules_testing//lib:util.bzl", "util")
-load("//fortran:defs.bzl", "fortran_library")
-load("//fortran/private:providers.bzl", "FortranInfo")
+load("//fortran:defs.bzl", "FortranInfo", "fortran_library")
 
 # shared by every scenario: a library with one source and no other attrs
 _LIB = "fortran_library_simple"

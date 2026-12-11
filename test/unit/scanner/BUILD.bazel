@@ -191,8 +191,8 @@ build_test(
 fortran_library(
     name = "self_include",
     srcs = [
-        "selfinc/m.F90",
         "selfinc/k.f90",
+        "selfinc/m.F90",
     ],
     hdrs = ["selfinc/tmpl.h90"],
     tags = ["manual"],

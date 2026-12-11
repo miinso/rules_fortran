@@ -4,8 +4,7 @@ load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test", "test_suite")
 load("@rules_testing//lib:truth.bzl", "matching")
 load("@rules_testing//lib:util.bzl", "util")
-load("//fortran:defs.bzl", "fortran_library", "fortran_test")
-load("//fortran/private:providers.bzl", "FortranInfo")
+load("//fortran:defs.bzl", "FortranInfo", "fortran_library", "fortran_test")
 
 # shared by the same-basename scenarios: two libraries whose one source is
 # named util.f90, in different directories
