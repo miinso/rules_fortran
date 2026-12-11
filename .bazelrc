@@ -4,6 +4,9 @@
 build --verbose_failures
 common --color=yes
 
+# the versions in MODULE.bazel are the versions that resolve, so ci runs what it states
+common --check_direct_dependencies=error
+
 # Test settings
 test --test_output=errors
 test --test_summary=detailed
