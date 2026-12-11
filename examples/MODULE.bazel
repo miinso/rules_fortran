@@ -23,7 +23,7 @@ git_override(
 
 bazel_dep(name = "rules_python", version = "1.8.4")
 bazel_dep(name = "rules_shell", version = "0.6.1")
-bazel_dep(name = "emsdk", version = "6.0.2")
+bazel_dep(name = "emsdk", version = "7.0.5")
 
 # hermetic node to run wasm test output (don't rely on runner-preinstalled node)
 bazel_dep(name = "rules_nodejs", version = "6.7.5")

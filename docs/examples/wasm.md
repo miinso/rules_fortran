@@ -9,7 +9,7 @@ Cross-compile Fortran to WebAssembly using Emscripten.
 Add emsdk to your `MODULE.bazel`:
 
 ```starlark
-bazel_dep(name = "emsdk", version = "4.0.17")
+bazel_dep(name = "emsdk", version = "7.0.5")
 ```
 
 ## 3.A. Hello World
