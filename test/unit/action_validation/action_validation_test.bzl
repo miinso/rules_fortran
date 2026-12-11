@@ -1,446 +1,305 @@
 """Unit tests for action validation (compiler flags, includes, defines)."""
 
-load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
 load("@bazel_skylib//rules:build_test.bzl", "build_test")
-load("//fortran:defs.bzl", "fortran_library")
-load("//test/unit:common.bzl", "assert_argv_contains", "assert_argv_contains_prefix")
+load("@rules_testing//lib:analysis_test.bzl", "analysis_test", "test_suite")
+load("@rules_testing//lib:truth.bzl", "matching")
+load("@rules_testing//lib:util.bzl", "TestingAspectInfo", "util")
+load("//fortran:defs.bzl", "FortranInfo", "fortran_library")
 
-def _copts_appear_in_compile_action_test_impl(ctx):
-    """Test that copts are passed to the compiler."""
-    env = analysistest.begin(ctx)
-    target = analysistest.target_under_test(env)
+# includes resolve against the package, full path like rules_cc (see #13)
+_PACKAGE = "test/unit/action_validation"
 
-    actions = analysistest.target_actions(env)
-    compile_actions = [a for a in actions if a.mnemonic == "FortranCompile"]
+# shared by two scenarios each
+_LIB_WITH_INCLUDES = "action_validation_lib_with_includes"
+_LIB_WITH_GENERATED_HDR = "action_validation_lib_with_generated_hdr"
 
-    asserts.true(
-        env,
-        len(compile_actions) > 0,
-        "Expected at least one FortranCompile action",
-    )
-
-    # Check that custom copts appear in compile action
-    compile_action = compile_actions[0]
-    assert_argv_contains(env, compile_action, "-O3")
-    assert_argv_contains(env, compile_action, "-march=native")
-
-    return analysistest.end(env)
-
-copts_appear_in_compile_action_test = analysistest.make(
-    _copts_appear_in_compile_action_test_impl,
-)
-
-def _defines_appear_in_compile_action_test_impl(ctx):
-    """Test that defines are passed to the compiler."""
-    env = analysistest.begin(ctx)
-    target = analysistest.target_under_test(env)
-
-    actions = analysistest.target_actions(env)
-    compile_actions = [a for a in actions if a.mnemonic == "FortranCompile"]
-
-    asserts.true(
-        env,
-        len(compile_actions) > 0,
-        "Expected at least one FortranCompile action",
-    )
-
-    # Check that defines appear as -D flags
-    compile_action = compile_actions[0]
-    assert_argv_contains(env, compile_action, "-DUSE_MPI")
-    assert_argv_contains(env, compile_action, "-D_OPENMP")
-
-    return analysistest.end(env)
-
-defines_appear_in_compile_action_test = analysistest.make(
-    _defines_appear_in_compile_action_test_impl,
-)
-
-def _includes_appear_in_compile_action_test_impl(ctx):
-    """Test that includes are passed to the compiler."""
-    env = analysistest.begin(ctx)
-    target = analysistest.target_under_test(env)
-
-    actions = analysistest.target_actions(env)
-    compile_actions = [a for a in actions if a.mnemonic == "FortranCompile"]
-
-    asserts.true(
-        env,
-        len(compile_actions) > 0,
-        "Expected at least one FortranCompile action",
-    )
-
-    # Check that includes appear as -I flags (resolved relative to package)
-    compile_action = compile_actions[0]
-
-    # Full-path behavior matches rules_cc convention, see #13
-    assert_argv_contains_prefix(env, compile_action, "-Itest/unit/action_validation/include")
-
-    return analysistest.end(env)
-
-includes_appear_in_compile_action_test = analysistest.make(
-    _includes_appear_in_compile_action_test_impl,
-)
-
-def _module_paths_in_compile_action_test_impl(ctx):
-    """Test that module paths from deps appear in compile action."""
-    env = analysistest.begin(ctx)
-    target = analysistest.target_under_test(env)
-
-    actions = analysistest.target_actions(env)
-    compile_actions = [a for a in actions if a.mnemonic == "FortranCompile"]
-
-    asserts.true(
-        env,
-        len(compile_actions) > 0,
-        "Expected at least one FortranCompile action",
-    )
-
-    # Check that module path from dependency appears
-    compile_action = compile_actions[0]
-    action_str = str(compile_action.argv)
-
-    # Module paths should be included for dependencies
-    has_module_path = "modules" in action_str or "-I" in action_str
-
-    asserts.true(
-        env,
-        has_module_path,
-        "Expected module paths from deps in compile action",
-    )
-
-    return analysistest.end(env)
-
-module_paths_in_compile_action_test = analysistest.make(
-    _module_paths_in_compile_action_test_impl,
-)
-
-def _includes_dot_rejected_test_impl(ctx):
-    """Test that includes = ['.'] is rejected at workspace root."""
-    env = analysistest.begin(ctx)
-    asserts.expect_failure(env, "workspace root")
-    return analysistest.end(env)
-
-includes_dot_rejected_test = analysistest.make(
-    _includes_dot_rejected_test_impl,
-    expect_failure = True,
-)
-
-def _includes_dotdot_rejected_test_impl(ctx):
-    """Test that includes containing '..' is rejected."""
-    env = analysistest.begin(ctx)
-    asserts.expect_failure(env, "..")
-    return analysistest.end(env)
-
-includes_dotdot_rejected_test = analysistest.make(
-    _includes_dotdot_rejected_test_impl,
-    expect_failure = True,
-)
-
-def _defines_only_on_preprocessed_sources_test_impl(ctx):
-    """Test that a target mixing .f90 and .F90 passes defines to the .F90 compile only."""
-    env = analysistest.begin(ctx)
-
-    compile_actions = [a for a in analysistest.target_actions(env) if a.mnemonic == "FortranCompile"]
-    asserts.equals(env, 2, len(compile_actions), "Expected one FortranCompile action per source")
-
-    for action in compile_actions:
-        has_define = "-DUSE_MPI" in action.argv
-        preprocessed = len([arg for arg in action.argv if arg.endswith(".F90")]) > 0
-        asserts.equals(env, preprocessed, has_define, "defines belong on the preprocessed source only")
-
-    return analysistest.end(env)
-
-defines_only_on_preprocessed_sources_test = analysistest.make(
-    _defines_only_on_preprocessed_sources_test_impl,
-)
-
-def _defines_with_lowercase_extension_rejected_test_impl(ctx):
-    """Test that defines with lowercase extension (.f90) is rejected."""
-    env = analysistest.begin(ctx)
-
-    # verify target *fails* and error message *contains* "uppercase"
-    asserts.expect_failure(env, "uppercase")
-    return analysistest.end(env)
-
-defines_with_lowercase_extension_rejected_test = analysistest.make(
-    _defines_with_lowercase_extension_rejected_test_impl,
-    expect_failure = True,
-)
-
-def _hdrs_inc_appear_in_compile_action_test_impl(ctx):
-    """Test that .inc hdrs files appear as inputs to compile action."""
-    env = analysistest.begin(ctx)
-
-    actions = analysistest.target_actions(env)
-    compile_actions = [a for a in actions if a.mnemonic == "FortranCompile"]
-
-    asserts.true(
-        env,
-        len(compile_actions) > 0,
-        "Expected at least one FortranCompile action",
-    )
-
-    # Check that hdrs file appears in inputs
-    compile_action = compile_actions[0]
-    input_paths = [f.path for f in compile_action.inputs.to_list()]
-    has_inc_file = False
-    for p in input_paths:
-        if "test.inc" in p:
-            has_inc_file = True
-            break
-
-    asserts.true(
-        env,
-        has_inc_file,
-        "Expected hdrs file 'test.inc' in compile action inputs, got: " + str(input_paths),
-    )
-
-    return analysistest.end(env)
-
-hdrs_inc_appear_in_compile_action_test = analysistest.make(
-    _hdrs_inc_appear_in_compile_action_test_impl,
-)
-
-def _hdrs_mod_appear_in_compile_action_test_impl(ctx):
-    """Test that .mod hdrs files appear as inputs to compile action."""
-    env = analysistest.begin(ctx)
-
-    actions = analysistest.target_actions(env)
-    compile_actions = [a for a in actions if a.mnemonic == "FortranCompile"]
-
-    asserts.true(
-        env,
-        len(compile_actions) > 0,
-        "Expected at least one FortranCompile action",
-    )
-
-    # Check that hdrs file appears in inputs
-    compile_action = compile_actions[0]
-    input_paths = [f.path for f in compile_action.inputs.to_list()]
-    has_mod_file = False
-    for p in input_paths:
-        if "test.mod" in p:
-            has_mod_file = True
-            break
-
-    asserts.true(
-        env,
-        has_mod_file,
-        "Expected hdrs file 'test.mod' in compile action inputs, got: " + str(input_paths),
-    )
-
-    return analysistest.end(env)
-
-hdrs_mod_appear_in_compile_action_test = analysistest.make(
-    _hdrs_mod_appear_in_compile_action_test_impl,
-)
-
-def _generated_hdr_include_dir_test_impl(ctx):
-    """Test that includes also covers the output tree when a hdr is generated."""
-    env = analysistest.begin(ctx)
-    actions = [a for a in analysistest.target_actions(env) if a.mnemonic == "FortranCompile"]
-    asserts.true(env, len(actions) > 0, "Expected a FortranCompile action")
-    for action in actions:
-        dirs = [a for a in action.argv if a.startswith("-I") and a.endswith("test/unit/action_validation/gen")]
-        asserts.equals(env, 2, len(dirs), "Expected the source and the output include dir, got {}".format(dirs))
-        asserts.true(env, len(dirs) == 2 and dirs[1] != "-Itest/unit/action_validation/gen", "Expected an output dir in {}".format(dirs))
-    return analysistest.end(env)
-
-generated_hdr_include_dir_test = analysistest.make(_generated_hdr_include_dir_test_impl)
-
-def _no_output_include_dir_test_impl(ctx):
-    """Test that source-only hdrs add no output include dir."""
-    env = analysistest.begin(ctx)
-    for action in [a for a in analysistest.target_actions(env) if a.mnemonic == "FortranCompile"]:
-        dirs = [a for a in action.argv if a.startswith("-I") and a.endswith("/include")]
-        asserts.equals(env, ["-Itest/unit/action_validation/include"], dirs)
-    return analysistest.end(env)
-
-no_output_include_dir_test = analysistest.make(_no_output_include_dir_test_impl)
-
-def action_validation_test_suite(name):
-    """Test suite for action validation."""
-
-    # Test copts
-    fortran_library(
-        name = "lib_with_copts",
-        srcs = ["simple_regular.f90"],
-        copts = ["-O3", "-march=native"],
-        tags = ["manual"],
-    )
-
-    # Test defines (requires uppercase .F90 extension for preprocessing)
-    fortran_library(
-        name = "lib_with_defines",
-        srcs = ["simple.F90"],
-        defines = ["USE_MPI", "_OPENMP"],
-        tags = ["manual"],
-    )
-
-    # Test includes
-    fortran_library(
-        name = "lib_with_includes",
+def _fixtures():
+    util.helper_target(
+        fortran_library,
+        name = _LIB_WITH_INCLUDES,
         srcs = ["simple_regular.f90"],
         includes = ["include"],
-        tags = ["manual"],
     )
-
-    # Test module paths from deps
-    fortran_library(
-        name = "dep_with_module",
-        srcs = ["module_a.f90"],
-        tags = ["manual"],
-    )
-
-    fortran_library(
-        name = "lib_using_module",
-        srcs = ["module_b.f90"],
-        deps = [":dep_with_module"],
-        tags = ["manual"],
-    )
-
-    # Create tests
-    copts_appear_in_compile_action_test(
-        name = "copts_appear_in_compile_action_test",
-        target_under_test = ":lib_with_copts",
-    )
-
-    defines_appear_in_compile_action_test(
-        name = "defines_appear_in_compile_action_test",
-        target_under_test = ":lib_with_defines",
-    )
-
-    includes_appear_in_compile_action_test(
-        name = "includes_appear_in_compile_action_test",
-        target_under_test = ":lib_with_includes",
-    )
-
-    module_paths_in_compile_action_test(
-        name = "module_paths_in_compile_action_test",
-        target_under_test = ":lib_using_module",
-    )
-
-    # Test that includes = [".."] is rejected (see #16)
-    # Note: includes_dot_rejected_test exists but requires root package to trigger,
-    # so only ".." validation is tested here. "." validation verified manually.
-    fortran_library(
-        name = "lib_with_dotdot_includes",
-        srcs = ["simple_regular.f90"],
-        includes = [".."],
-        tags = ["manual"],
-    )
-
-    includes_dotdot_rejected_test(
-        name = "includes_dotdot_rejected_test",
-        target_under_test = ":lib_with_dotdot_includes",
-    )
-
-    # Test that defines with lowercase extension (.f90) is rejected (see #14)
-    fortran_library(
-        name = "lib_with_defines_lowercase",
-        srcs = ["simple_regular.f90"],  # lowercase .f90 - no preprocessing
-        defines = ["USE_MPI"],  # defines require preprocessing!
-        tags = ["manual"],
-    )
-
-    defines_with_lowercase_extension_rejected_test(
-        name = "defines_with_lowercase_extension_rejected_test",
-        target_under_test = ":lib_with_defines_lowercase",
-    )
-
-    # Scenario: defines on a target that mixes source kinds
-    # Given a fortran_library with one .F90 and one .f90 source and a define
-    # When its compile actions are created
-    # Then the .F90 compile gets the define
-    # And the .f90 compile does not, and the target still analyzes
-    fortran_library(
-        name = "lib_with_defines_mixed",
-        srcs = ["simple.F90", "simple_regular.f90"],
-        defines = ["USE_MPI"],
-        tags = ["manual"],
-    )
-
-    defines_only_on_preprocessed_sources_test(
-        name = "defines_only_on_preprocessed_sources_test",
-        target_under_test = ":lib_with_defines_mixed",
-    )
-
-    # Test hdrs attribute with .inc files (see #17)
-    fortran_library(
-        name = "lib_with_inc_hdrs",
-        srcs = ["simple_regular.f90"],
-        hdrs = ["test.inc"],
-        tags = ["manual"],
-    )
-
-    hdrs_inc_appear_in_compile_action_test(
-        name = "hdrs_inc_appear_in_compile_action_test",
-        target_under_test = ":lib_with_inc_hdrs",
-    )
-
-    # Test hdrs attribute with .mod files (see #17)
-    fortran_library(
-        name = "lib_with_mod_hdrs",
-        srcs = ["simple_regular.f90"],
-        hdrs = ["test.mod"],
-        tags = ["manual"],
-    )
-
-    hdrs_mod_appear_in_compile_action_test(
-        name = "hdrs_mod_appear_in_compile_action_test",
-        target_under_test = ":lib_with_mod_hdrs",
-    )
-
-    # Scenario: a generated header found through includes
-    # Given a header written by a genrule into gen/, listed in hdrs, and includes = ["gen"]
-    # When the library is built
-    # Then the output tree's gen/ is searched too, and the INCLUDE line finds the header
-    native.genrule(
-        name = "generated_params",
+    util.helper_target(
+        native.genrule,
+        name = "action_validation_generated_params",
         outs = ["gen/params.h"],
         cmd = "echo '  integer, parameter :: generated_n = 3' > $@",
-        tags = ["manual"],
     )
-    fortran_library(
-        name = "lib_with_generated_hdr",
+    util.helper_target(
+        fortran_library,
+        name = _LIB_WITH_GENERATED_HDR,
         srcs = ["uses_generated.f90"],
         hdrs = [":gen/params.h"],
         includes = ["gen"],
-        tags = ["manual"],
-    )
-    generated_hdr_include_dir_test(
-        name = "generated_hdr_include_dir_test",
-        target_under_test = ":lib_with_generated_hdr",
-    )
-    build_test(
-        name = "generated_hdr_builds_test",
-        targets = [":lib_with_generated_hdr"],
     )
 
-    # Scenario: includes without generated headers
-    # Given a library with includes and no generated hdrs
-    # When its compile action is created
-    # Then only the source include dir is passed, so no compiler warns about a missing dir
-    no_output_include_dir_test(
-        name = "no_output_include_dir_test",
-        target_under_test = ":lib_with_includes",
+# ----- helpers -----
+
+def _compile(env, target):
+    # fails unless the target has exactly one compile action
+    return env.expect.that_target(target).action_named("FortranCompile")
+
+def _include_flags_ending_with(env, target, suffix):
+    return _compile(env, target).argv().transform(
+        "-I flags ending with " + suffix,
+        filter = lambda arg: arg.startswith("-I") and arg.endswith(suffix),
     )
 
-    # Bundle into test suite
-    native.test_suite(
+def _argv_of_compile_of(env, target, src):
+    """Subject for the argv of the one compile action that takes `src`."""
+    argvs = [
+        action.argv
+        for action in target[TestingAspectInfo].actions
+        if action.mnemonic == "FortranCompile" and _PACKAGE + "/" + src in action.argv
+    ]
+    env.expect.that_collection(argvs, expr = "compile actions of " + src).has_size(1)
+    return env.expect.that_collection(
+        argvs[0] if argvs else [],
+        expr = "argv of the compile of " + src,
+    )
+
+# ----- scenarios -----
+
+# Scenario: copts reach the compiler
+# Given a library with two copts
+# When Bazel analyzes the library
+# Then the compile action carries both copts
+def _test_copts_reach_compile_action(name):
+    util.helper_target(
+        fortran_library,
+        name = name + "_lib",
+        srcs = ["simple_regular.f90"],
+        copts = ["-O3", "-march=native"],
+    )
+    analysis_test(name = name, impl = _test_copts_reach_compile_action_impl, target = name + "_lib")
+
+def _test_copts_reach_compile_action_impl(env, target):
+    _compile(env, target).argv().contains_at_least(["-O3", "-march=native"])
+
+# Scenario: defines become -D flags on a preprocessed source
+# Given a library with a .F90 source and two defines
+# When Bazel analyzes the library
+# Then the compile action carries one -D flag for each define
+def _test_defines_become_d_flags(name):
+    util.helper_target(
+        fortran_library,
+        name = name + "_lib",
+        srcs = ["simple.F90"],
+        defines = ["USE_MPI", "_OPENMP"],
+    )
+    analysis_test(name = name, impl = _test_defines_become_d_flags_impl, target = name + "_lib")
+
+def _test_defines_become_d_flags_impl(env, target):
+    _compile(env, target).argv().contains_at_least(["-DUSE_MPI", "-D_OPENMP"])
+
+# Scenario: an include dir resolves against the library's package
+# Given a library with includes that name a dir of its package
+# When Bazel analyzes the library
+# Then the compile action carries -I with the dir's path from the workspace root
+def _test_includes_resolve_against_package(name):
+    analysis_test(name = name, impl = _test_includes_resolve_against_package_impl, target = _LIB_WITH_INCLUDES)
+
+def _test_includes_resolve_against_package_impl(env, target):
+    _compile(env, target).argv().contains("-I" + _PACKAGE + "/include")
+
+# Scenario: includes without a generated header add no output dir
+# Given a library with includes and no generated header
+# When Bazel analyzes the library
+# Then the compile action carries -I for the source dir and no twin in the output tree
+def _test_includes_without_generated_hdr_add_no_output_dir(name):
+    analysis_test(
+        name = name,
+        impl = _test_includes_without_generated_hdr_add_no_output_dir_impl,
+        target = _LIB_WITH_INCLUDES,
+    )
+
+def _test_includes_without_generated_hdr_add_no_output_dir_impl(env, target):
+    # the twin would not exist on disk, and compilers warn about such a dir
+    _include_flags_ending_with(env, target, "/include").contains_exactly(
+        ["-I" + _PACKAGE + "/include"],
+    )
+
+# Scenario: a generated header adds the include dir's twin in the output tree
+# Given a genrule that writes a header into the gen dir
+# And a library that lists the header in hdrs and names the gen dir in includes
+# When Bazel analyzes the library
+# Then the compile action carries -I for gen in the source tree
+# And the next -I for gen points into the output tree
+def _test_generated_hdr_adds_output_include_dir(name):
+    analysis_test(
+        name = name,
+        impl = _test_generated_hdr_adds_output_include_dir_impl,
+        target = _LIB_WITH_GENERATED_HDR,
+    )
+
+def _test_generated_hdr_adds_output_include_dir_impl(env, target):
+    _include_flags_ending_with(env, target, _PACKAGE + "/gen").contains_exactly([
+        "-I" + _PACKAGE + "/gen",
+        "-I" + target[TestingAspectInfo].bin_path + "/" + _PACKAGE + "/gen",
+    ]).in_order()
+
+# Scenario: a source includes a generated header by name
+# Given a genrule that writes a header into the gen dir
+# And a library that lists the header in hdrs and names the gen dir in includes
+# And a source of the library with an INCLUDE line for the header
+# When Bazel builds the library
+# Then the compiler finds the header and the build succeeds
+def _test_library_with_generated_hdr_builds(name):
+    build_test(name = name, targets = [_LIB_WITH_GENERATED_HDR])
+
+# Scenario: a source sees the modules of a dependency
+# Given a library that defines a module
+# And a second library that depends on it
+# When Bazel analyzes the second library
+# Then its compile action searches the module dir that the first library provides
+def _test_dep_module_dir_is_searched(name):
+    util.helper_target(
+        fortran_library,
+        name = name + "_dep",
+        srcs = ["module_a.f90"],
+    )
+    util.helper_target(
+        fortran_library,
+        name = name + "_lib",
+        srcs = ["module_b.f90"],
+        deps = [name + "_dep"],
+    )
+    analysis_test(
+        name = name,
+        impl = _test_dep_module_dir_is_searched_impl,
+        targets = {"dep": name + "_dep", "lib": name + "_lib"},
+    )
+
+def _test_dep_module_dir_is_searched_impl(env, targets):
+    module_dirs = [d.path for d in targets.dep[FortranInfo].transitive_modules.to_list()]
+    env.expect.that_collection(module_dirs, expr = "module dirs of the dep").has_size(1)
+    _compile(env, targets.lib).argv().contains_at_least(["-I" + d for d in module_dirs])
+
+# Scenario: an include dir that climbs out of the package fails
+# Given a library with includes that name ".."
+# When Bazel analyzes the library
+# Then analysis fails with a message that rejects ".."
+def _test_includes_with_dotdot_fail(name):
+    util.helper_target(
+        fortran_library,
+        name = name + "_lib",
+        srcs = ["simple_regular.f90"],
+        includes = [".."],
+    )
+    analysis_test(
+        name = name,
+        impl = _test_includes_with_dotdot_fail_impl,
+        target = name + "_lib",
+        expect_failure = True,
+    )
+
+# "." fails only in the root package (it resolves to the workspace root),
+# so there is no scenario for it here (see #16)
+def _test_includes_with_dotdot_fail_impl(env, target):
+    env.expect.that_target(target).failures().contains_predicate(
+        matching.str_matches("*includes cannot contain '..'*"),
+    )
+
+# Scenario: defines fail on a library with no preprocessed source
+# Given a library with a define and only a .f90 source
+# When Bazel analyzes the library
+# Then analysis fails with a message that asks for an uppercase extension
+def _test_defines_without_preprocessed_source_fail(name):
+    util.helper_target(
+        fortran_library,
+        name = name + "_lib",
+        srcs = ["simple_regular.f90"],
+        defines = ["USE_MPI"],
+    )
+    analysis_test(
+        name = name,
+        impl = _test_defines_without_preprocessed_source_fail_impl,
+        target = name + "_lib",
+        expect_failure = True,
+    )
+
+# see #14
+def _test_defines_without_preprocessed_source_fail_impl(env, target):
+    env.expect.that_target(target).failures().contains_predicate(
+        matching.str_matches("*uppercase extension*"),
+    )
+
+# Scenario: defines reach only the preprocessed sources of a mixed library
+# Given a library with a define, one .F90 source and one .f90 source
+# When Bazel analyzes the library
+# Then the library has one compile action for each source
+# And the compile of the .F90 source carries the define
+# And the compile of the .f90 source does not carry it
+def _test_defines_reach_preprocessed_sources_only(name):
+    util.helper_target(
+        fortran_library,
+        name = name + "_lib",
+        srcs = ["simple.F90", "simple_regular.f90"],
+        defines = ["USE_MPI"],
+    )
+    analysis_test(
+        name = name,
+        impl = _test_defines_reach_preprocessed_sources_only_impl,
+        target = name + "_lib",
+    )
+
+def _test_defines_reach_preprocessed_sources_only_impl(env, target):
+    compiles = [a for a in target[TestingAspectInfo].actions if a.mnemonic == "FortranCompile"]
+    env.expect.that_collection(compiles, expr = "compile actions").has_size(2)
+    _argv_of_compile_of(env, target, "simple.F90").contains("-DUSE_MPI")
+    _argv_of_compile_of(env, target, "simple_regular.f90").not_contains("-DUSE_MPI")
+
+# Scenario: an .inc file in hdrs reaches the compile action
+# Given a library with an .inc file in hdrs
+# When Bazel analyzes the library
+# Then the compile action takes the .inc file as an input
+def _test_inc_hdr_is_compile_input(name):
+    util.helper_target(
+        fortran_library,
+        name = name + "_lib",
+        srcs = ["simple_regular.f90"],
+        hdrs = ["test.inc"],
+    )
+    analysis_test(name = name, impl = _test_inc_hdr_is_compile_input_impl, target = name + "_lib")
+
+# see #17
+def _test_inc_hdr_is_compile_input_impl(env, target):
+    _compile(env, target).inputs().contains_predicate(matching.file_basename_equals("test.inc"))
+
+# Scenario: a prebuilt .mod file in hdrs reaches the compile action
+# Given a library with a .mod file in hdrs
+# When Bazel analyzes the library
+# Then the compile action takes the .mod file as an input
+def _test_mod_hdr_is_compile_input(name):
+    util.helper_target(
+        fortran_library,
+        name = name + "_lib",
+        srcs = ["simple_regular.f90"],
+        hdrs = ["test.mod"],
+    )
+    analysis_test(name = name, impl = _test_mod_hdr_is_compile_input_impl, target = name + "_lib")
+
+def _test_mod_hdr_is_compile_input_impl(env, target):
+    _compile(env, target).inputs().contains_predicate(matching.file_basename_equals("test.mod"))
+
+def action_validation_test_suite(name):
+    """Test suite for action validation."""
+    _fixtures()
+    test_suite(
         name = name,
         tests = [
-            ":copts_appear_in_compile_action_test",
-            ":defines_appear_in_compile_action_test",
-            ":includes_appear_in_compile_action_test",
-            ":module_paths_in_compile_action_test",
-            ":includes_dotdot_rejected_test",
-            ":defines_only_on_preprocessed_sources_test",
-            ":defines_with_lowercase_extension_rejected_test",
-            ":hdrs_inc_appear_in_compile_action_test",
-            ":hdrs_mod_appear_in_compile_action_test",
-            ":generated_hdr_include_dir_test",
-            ":generated_hdr_builds_test",
-            ":no_output_include_dir_test",
+            _test_copts_reach_compile_action,
+            _test_defines_become_d_flags,
+            _test_includes_resolve_against_package,
+            _test_includes_without_generated_hdr_add_no_output_dir,
+            _test_generated_hdr_adds_output_include_dir,
+            _test_library_with_generated_hdr_builds,
+            _test_dep_module_dir_is_searched,
+            _test_includes_with_dotdot_fail,
+            _test_defines_without_preprocessed_source_fail,
+            _test_defines_reach_preprocessed_sources_only,
+            _test_inc_hdr_is_compile_input,
+            _test_mod_hdr_is_compile_input,
         ],
     )

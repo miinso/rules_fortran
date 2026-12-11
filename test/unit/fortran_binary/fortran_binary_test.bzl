@@ -1,87 +1,55 @@
 """Unit tests for fortran_binary rule."""
 
-load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
+load("@rules_testing//lib:analysis_test.bzl", "analysis_test", "test_suite")
+load("@rules_testing//lib:util.bzl", "util")
 load("//fortran:defs.bzl", "fortran_binary", "fortran_library")
 
-def _fortran_binary_does_not_provide_ccinfo_test_impl(ctx):
-    """Test that fortran_binary does not provide CcInfo.
+# ----- then-steps, shared between scenarios -----
 
-    Binaries are final artifacts and should not expose CcInfo for linking.
-    """
-    env = analysistest.begin(ctx)
-    target = analysistest.target_under_test(env)
+def _binary_provides_no_ccinfo(env, target):
+    # a binary is a final artifact: nothing links it
+    env.expect.that_bool(CcInfo in target, expr = "CcInfo in the binary").equals(False)
 
-    # Assert CcInfo is NOT provided
-    asserts.false(
-        env,
-        CcInfo in target,
-        "fortran_binary must NOT provide CcInfo (binaries are final artifacts)",
+# ----- scenarios -----
+
+# Scenario: a binary does not offer itself for linking
+# Given a binary with one source and no dependencies
+# When a rule reads the binary's providers
+# Then the binary provides no CcInfo
+def _test_binary_provides_no_ccinfo(name):
+    util.helper_target(
+        fortran_binary,
+        name = name + "_bin",
+        srcs = ["simple_main.f90"],
     )
+    analysis_test(name = name, impl = _binary_provides_no_ccinfo, target = name + "_bin")
 
-    return analysistest.end(env)
-
-fortran_binary_does_not_provide_ccinfo_test = analysistest.make(
-    _fortran_binary_does_not_provide_ccinfo_test_impl,
-)
-
-def _fortran_binary_with_deps_does_not_provide_ccinfo_test_impl(ctx):
-    """Test that fortran_binary with deps does not provide CcInfo."""
-    env = analysistest.begin(ctx)
-    target = analysistest.target_under_test(env)
-
-    asserts.false(
-        env,
-        CcInfo in target,
-        "fortran_binary must NOT provide CcInfo even with fortran_library deps",
+# Scenario: a binary does not pass on the CcInfo of its dependencies
+# Given a library with one source
+# And a binary that depends on that library
+# When a rule reads the binary's providers
+# Then the binary provides no CcInfo
+def _test_binary_with_deps_provides_no_ccinfo(name):
+    util.helper_target(
+        fortran_library,
+        name = name + "_lib",
+        srcs = ["simple_lib.f90"],
     )
-
-    return analysistest.end(env)
-
-fortran_binary_with_deps_does_not_provide_ccinfo_test = analysistest.make(
-    _fortran_binary_with_deps_does_not_provide_ccinfo_test_impl,
-)
+    util.helper_target(
+        fortran_binary,
+        name = name + "_bin",
+        srcs = ["simple_main.f90"],
+        deps = [name + "_lib"],
+    )
+    analysis_test(name = name, impl = _binary_provides_no_ccinfo, target = name + "_bin")
 
 def fortran_binary_test_suite(name):
     """Test suite for fortran_binary rule."""
-
-    # Test fixture: simple binary
-    fortran_binary(
-        name = "simple_bin",
-        srcs = ["simple_main.f90"],
-        tags = ["manual"],
-    )
-
-    # Test fixture: binary with library dep
-    fortran_library(
-        name = "dep_lib",
-        srcs = ["simple_lib.f90"],
-        tags = ["manual"],
-    )
-
-    fortran_binary(
-        name = "bin_with_deps",
-        srcs = ["simple_main.f90"],
-        deps = [":dep_lib"],
-        tags = ["manual"],
-    )
-
-    # Create tests
-    fortran_binary_does_not_provide_ccinfo_test(
-        name = "binary_does_not_provide_ccinfo_test",
-        target_under_test = ":simple_bin",
-    )
-
-    fortran_binary_with_deps_does_not_provide_ccinfo_test(
-        name = "binary_with_deps_does_not_provide_ccinfo_test",
-        target_under_test = ":bin_with_deps",
-    )
-
-    # Bundle into test suite
-    native.test_suite(
+    test_suite(
         name = name,
         tests = [
-            ":binary_does_not_provide_ccinfo_test",
-            ":binary_with_deps_does_not_provide_ccinfo_test",
+            _test_binary_provides_no_ccinfo,
+            _test_binary_with_deps_provides_no_ccinfo,
         ],
     )

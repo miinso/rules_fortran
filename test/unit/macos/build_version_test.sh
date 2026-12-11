@@ -1,4 +1,9 @@
 #!/usr/bin/env bash
+# Scenario: fortran and c code record the same build version
+# Given a fortran binary and a cc_library archive that Bazel builds with default flags
+# When the test reads the LC_BUILD_VERSION minimum os and sdk of each file
+# Then the fortran binary's values equal the cc object's values
+
 # compares the LC_BUILD_VERSION (minos, sdk) of a fortran binary with a cc_library's objects
 set -eu
 

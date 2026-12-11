@@ -1,8 +1,9 @@
 """Unit tests for fortran_import."""
 
-load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
 load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
+load("@rules_testing//lib:analysis_test.bzl", "analysis_test", "test_suite")
+load("@rules_testing//lib:util.bzl", "util")
 load("//fortran:defs.bzl", "FortranInfo", "fortran_import", "fortran_library", "fortran_test")
 
 _NOT_WINDOWS = select({
@@ -51,6 +52,51 @@ _prebuilt = rule(
     toolchains = ["//fortran:toolchain_type"],
 )
 
+# the "outside" build. everything below takes only its two output files
+_PREBUILT = "vendor_prebuilt"
+_VENDOR_MOD = "vendor_mod"
+_VENDOR_LIB = "vendor_lib"
+
+# shared by most scenarios: an import with a .mod file and a static library
+_VENDOR = "vendor"
+
+# shared by two scenarios: a library whose module uses the imported module
+_WRAPPER = "wrapper"
+
+def _fixtures():
+    util.helper_target(
+        _prebuilt,
+        name = _PREBUILT,
+        src = "vendor.f90",
+    )
+    util.helper_target(
+        native.filegroup,
+        name = _VENDOR_MOD,
+        srcs = [_PREBUILT],
+        output_group = "mod",
+    )
+    util.helper_target(
+        native.filegroup,
+        name = _VENDOR_LIB,
+        srcs = [_PREBUILT],
+        output_group = "lib",
+    )
+    util.helper_target(
+        fortran_import,
+        name = _VENDOR,
+        modules = [_VENDOR_MOD],
+        static_library = _VENDOR_LIB,
+    )
+    util.helper_target(
+        fortran_library,
+        name = _WRAPPER,
+        srcs = ["wrapper.f90"],
+        deps = [_VENDOR],
+    )
+
+def _module_names(target):
+    return [f.basename for f in target[FortranInfo].transitive_modules.to_list()]
+
 def _libraries(target):
     return [
         library
@@ -58,67 +104,158 @@ def _libraries(target):
         for library in linker_input.libraries
     ]
 
-def _own_library(target):
+def _own_library(env, target):
     for linker_input in target[CcInfo].linking_context.linker_inputs.to_list():
-        if linker_input.owner == target.label:
+        if linker_input.owner == target.label and linker_input.libraries:
             return linker_input.libraries[0]
+    env.fail("expected {} to own a library in its CcInfo".format(target.label))
     return None
 
-def _provides_modules_and_archive_test_impl(ctx):
-    """Test that the import offers its .mod files and its archive like a fortran_library."""
-    env = analysistest.begin(ctx)
-    target = analysistest.target_under_test(env)
+# Scenario: a program uses a prebuilt module and links its archive
+# Given an import with a .mod file and a static library
+# When Bazel builds and runs a test that uses the module
+# Then the test compiles against the .mod file and calls into the archive
+def _test_program_uses_imported_module(name):
+    fortran_test(
+        name = name,
+        srcs = ["main.f90"],
+        deps = [_VENDOR],
+    )
 
-    modules = [f.basename for f in target[FortranInfo].transitive_modules.to_list()]
-    asserts.equals(env, ["vendor.mod"], modules)
+# Scenario: imported modules reach dependents of dependents
+# Given a library whose module uses an imported module
+# And a test that depends on that library only
+# When Bazel builds and runs the test
+# Then the compiler finds the imported .mod file through the library
+# And the linker links the imported archive
+def _test_import_reaches_indirect_dependents(name):
+    fortran_test(
+        name = name,
+        srcs = ["via_wrapper_main.f90"],
+        deps = [_WRAPPER],
+    )
 
-    library = _own_library(target)
-    asserts.true(env, library != None, "Expected the import to own a library in its CcInfo")
-    asserts.equals(env, "libvendor.a", library.static_library.basename)
-    asserts.false(env, library.alwayslink, "alwayslink is off unless asked for")
+# Scenario: an imported module and two sources in one target
+# Given a test with two sources where one uses the module of the other
+# And one of the two sources uses an imported module
+# When Bazel builds and runs the test
+# Then the module pass of the test finds the imported .mod file too
+def _test_import_with_two_sources(name):
+    fortran_test(
+        name = name,
+        srcs = [
+            "via_wrapper_main.f90",
+            "wrapper.f90",
+        ],
+        deps = [_VENDOR],
+    )
+
+# Scenario: an import hands its modules and its archive to dependents
+# Given an import with a .mod file and a static library
+# When a rule reads the import's providers
+# Then FortranInfo holds the .mod file
+# And CcInfo holds the archive without alwayslink
+# And CcInfo holds the Fortran runtime next to the archive
+def _test_import_provides_modules_and_archive(name):
+    analysis_test(name = name, impl = _test_import_provides_modules_and_archive_impl, target = _VENDOR)
+
+def _test_import_provides_modules_and_archive_impl(env, target):
+    env.expect.that_collection(_module_names(target), expr = "FortranInfo modules").contains_exactly(["vendor.mod"])
+
+    library = _own_library(env, target)
+    if library:
+        env.expect.that_str(library.static_library.basename).equals("libvendor.a")
+        env.expect.that_bool(library.alwayslink, expr = "alwayslink of the archive").equals(False)
 
     # the archive holds Fortran code, so the runtime has to come along for cc_binary
-    asserts.true(env, len(_libraries(target)) > 1, "Expected the Fortran runtime next to the archive")
+    env.expect.that_int(len(_libraries(target)), expr = "number of libraries in CcInfo").is_greater_than(1)
 
-    return analysistest.end(env)
+# Scenario: a dependent searches the directory of an imported .mod file
+# Given a library that depends on an import
+# When Bazel analyzes the library
+# Then the compile line names the directory of the .mod file exactly once
+def _test_module_file_directory_is_on_compile_line(name):
+    analysis_test(name = name, impl = _test_module_file_directory_is_on_compile_line_impl, target = _WRAPPER)
 
-provides_modules_and_archive_test = analysistest.make(_provides_modules_and_archive_test_impl)
+def _test_module_file_directory_is_on_compile_line_impl(env, target):
+    env.expect.that_target(target).action_named("FortranCompile").argv().transform(
+        "-I args for the directory of vendor.mod",
+        filter = lambda arg: arg.startswith("-I") and arg.endswith("/" + _PREBUILT),
+    ).has_size(1)
 
-def _alwayslink_is_passed_on_test_impl(ctx):
-    """Test that alwayslink reaches the library dependents link."""
-    env = analysistest.begin(ctx)
-    target = analysistest.target_under_test(env)
+# Scenario: alwayslink on an import reaches CcInfo
+# Given an import with alwayslink = True
+# When a rule reads the import's CcInfo
+# Then CcInfo marks the archive alwayslink
+def _test_alwayslink_reaches_ccinfo(name):
+    util.helper_target(
+        fortran_import,
+        name = name + "_vendor",
+        alwayslink = True,
+        modules = [_VENDOR_MOD],
+        static_library = _VENDOR_LIB,
+    )
+    analysis_test(name = name, impl = _test_alwayslink_reaches_ccinfo_impl, target = name + "_vendor")
 
-    asserts.true(env, _own_library(target).alwayslink, "Expected alwayslink on the imported archive")
+def _test_alwayslink_reaches_ccinfo_impl(env, target):
+    library = _own_library(env, target)
+    if library:
+        env.expect.that_bool(library.alwayslink, expr = "alwayslink of the archive").equals(True)
 
-    return analysistest.end(env)
+# Scenario: an import with modules and no library
+# Given an import with only .mod files
+# When a rule reads the import's providers
+# Then FortranInfo holds the .mod file
+# And CcInfo has nothing to link
+def _test_import_with_modules_only_links_nothing(name):
+    util.helper_target(
+        fortran_import,
+        name = name + "_vendor",
+        modules = [_VENDOR_MOD],
+    )
+    analysis_test(name = name, impl = _test_import_with_modules_only_links_nothing_impl, target = name + "_vendor")
 
-alwayslink_is_passed_on_test = analysistest.make(_alwayslink_is_passed_on_test_impl)
+def _test_import_with_modules_only_links_nothing_impl(env, target):
+    env.expect.that_collection(_module_names(target), expr = "FortranInfo modules").contains_exactly(["vendor.mod"])
 
-def _modules_only_test_impl(ctx):
-    """Test that an import without a library offers modules and nothing to link."""
-    env = analysistest.begin(ctx)
-    target = analysistest.target_under_test(env)
+    # nothing to link, not even the runtime
+    env.expect.that_collection(_libraries(target), expr = "libraries in CcInfo").has_size(0)
 
-    asserts.equals(env, 1, len(target[FortranInfo].transitive_modules.to_list()))
-    asserts.equals(env, [], _libraries(target), "Nothing to link, not even the runtime")
+# Scenario: a test runs against an import that only has a shared library
+# Given an import with a shared library and no static library
+# When Bazel builds and runs a test that links the import
+# Then the linker links the shared library
+# And the test finds the shared library again when the test starts
+def _test_imported_shared_library_runs(name):
+    # a library that exists only in shared form
+    shared = "lib" + name + "_vendor.so"
 
-    return analysistest.end(env)
+    # macos: the dylib has to carry an @rpath install name (bazel 7.x sets none)
+    util.helper_target(
+        cc_binary,
+        name = shared,
+        srcs = ["shared.c"],
+        linkopts = select({
+            "@platforms//os:macos": ["-Wl,-install_name,@rpath/" + shared],
+            "//conditions:default": [],
+        }),
+        linkshared = True,
+        target_compatible_with = _NOT_WINDOWS,
+    )
+    util.helper_target(
+        fortran_import,
+        name = name + "_vendor",
+        shared_library = shared,
+        target_compatible_with = _NOT_WINDOWS,
+    )
 
-modules_only_test = analysistest.make(_modules_only_test_impl)
-
-def _module_file_directory_is_searched_test_impl(ctx):
-    """Test that a dependent searches the directory of an imported .mod file."""
-    env = analysistest.begin(ctx)
-
-    compiles = [a for a in analysistest.target_actions(env) if a.mnemonic == "FortranCompile"]
-    asserts.equals(env, 1, len(compiles))
-    searched = [arg for arg in compiles[0].argv if arg.startswith("-I") and arg.endswith("/vendor_prebuilt")]
-    asserts.equals(env, 1, len(searched), "Expected one -I for the directory holding vendor.mod")
-
-    return analysistest.end(env)
-
-module_file_directory_is_searched_test = analysistest.make(_module_file_directory_is_searched_test_impl)
+    # not on windows: a dll cannot be linked without its import library
+    fortran_test(
+        name = name,
+        srcs = ["shared_main.f90"],
+        target_compatible_with = _NOT_WINDOWS,
+        deps = [name + "_vendor"],
+    )
 
 def fortran_import_test_suite(name):
     """Test suite for fortran_import.
@@ -126,173 +263,17 @@ def fortran_import_test_suite(name):
     Args:
       name: name of the test suite.
     """
-
-    # the "outside" build. everything below takes only its two output files
-    _prebuilt(
-        name = "vendor_prebuilt",
-        src = "vendor.f90",
-        tags = ["manual"],
-    )
-
-    native.filegroup(
-        name = "vendor_mod",
-        srcs = [":vendor_prebuilt"],
-        output_group = "mod",
-        tags = ["manual"],
-    )
-
-    native.filegroup(
-        name = "vendor_lib",
-        srcs = [":vendor_prebuilt"],
-        output_group = "lib",
-        tags = ["manual"],
-    )
-
-    fortran_import(
-        name = "vendor",
-        modules = [":vendor_mod"],
-        static_library = ":vendor_lib",
-        tags = ["manual"],
-    )
-
-    # Scenario: a program uses a prebuilt module and links its archive
-    # Given a fortran_import with a .mod file and a static library
-    # When a fortran_test that uses the module is built and run
-    # Then it compiles against the .mod file and calls into the archive
-    fortran_test(
-        name = "uses_imported_module_test",
-        srcs = ["main.f90"],
-        deps = [":vendor"],
-    )
-
-    fortran_library(
-        name = "wrapper",
-        srcs = ["wrapper.f90"],
-        tags = ["manual"],
-        deps = [":vendor"],
-    )
-
-    # Scenario: imported modules reach dependents of dependents
-    # Given a fortran_library whose module uses an imported module
-    # And a program that depends on that library only
-    # When the program is built and run
-    # Then the imported .mod file is found through the library
-    # And the imported archive is linked
-    fortran_test(
-        name = "import_reaches_indirect_dependents_test",
-        srcs = ["via_wrapper_main.f90"],
-        deps = [":wrapper"],
-    )
-
-    # Scenario: an imported module and several sources in one target
-    # Given a target with two sources that use each other
-    # And one of them using an imported module
-    # When it is built and run
-    # Then the module pass of the target finds the imported .mod file too
-    fortran_test(
-        name = "import_with_several_sources_test",
-        srcs = [
-            "via_wrapper_main.f90",
-            "wrapper.f90",
-        ],
-        deps = [":vendor"],
-    )
-
-    # Scenario: what the import hands to dependents
-    # Given a fortran_import with a .mod file and a static library
-    # When its providers are read
-    # Then FortranInfo holds the .mod file
-    # And CcInfo holds the archive, not alwayslink, and the Fortran runtime
-    provides_modules_and_archive_test(
-        name = "provides_modules_and_archive_test",
-        target_under_test = ":vendor",
-    )
-
-    # Scenario: the directory of an imported .mod file is searched
-    # Given a fortran_library depending on a fortran_import
-    # When its compile action is created
-    # Then the directory holding the .mod file is on the compile line, once
-    module_file_directory_is_searched_test(
-        name = "module_file_directory_is_searched_test",
-        target_under_test = ":wrapper",
-    )
-
-    fortran_import(
-        name = "vendor_alwayslink",
-        alwayslink = True,
-        modules = [":vendor_mod"],
-        static_library = ":vendor_lib",
-        tags = ["manual"],
-    )
-
-    # Scenario: alwayslink on an import
-    # Given a fortran_import with alwayslink = True
-    # When its CcInfo is read
-    # Then the archive is marked alwayslink
-    alwayslink_is_passed_on_test(
-        name = "alwayslink_is_passed_on_test",
-        target_under_test = ":vendor_alwayslink",
-    )
-
-    fortran_import(
-        name = "vendor_modules_only",
-        modules = [":vendor_mod"],
-        tags = ["manual"],
-    )
-
-    # Scenario: an import with modules and no library
-    # Given a fortran_import with only .mod files
-    # When its providers are read
-    # Then FortranInfo holds the .mod file
-    # And CcInfo has nothing to link
-    modules_only_test(
-        name = "modules_only_test",
-        target_under_test = ":vendor_modules_only",
-    )
-
-    # a library that exists only in shared form
-    # macos: the dylib has to carry an @rpath install name (bazel 7.x sets none)
-    cc_binary(
-        name = "libvendor_shared.so",
-        srcs = ["shared.c"],
-        linkopts = select({
-            "@platforms//os:macos": ["-Wl,-install_name,@rpath/libvendor_shared.so"],
-            "//conditions:default": [],
-        }),
-        linkshared = True,
-        tags = ["manual"],
-        target_compatible_with = _NOT_WINDOWS,
-    )
-
-    fortran_import(
-        name = "vendor_shared",
-        shared_library = ":libvendor_shared.so",
-        tags = ["manual"],
-        target_compatible_with = _NOT_WINDOWS,
-    )
-
-    # Scenario: an import that only has a shared library
-    # Given a fortran_import with a shared library and no static one
-    # When a fortran_test linking it is built and run
-    # Then the library is linked and found again when the test starts
-    # (not on windows: a dll cannot be linked without its import library)
-    fortran_test(
-        name = "imported_shared_library_runs_test",
-        srcs = ["shared_main.f90"],
-        target_compatible_with = _NOT_WINDOWS,
-        deps = [":vendor_shared"],
-    )
-
-    native.test_suite(
+    _fixtures()
+    test_suite(
         name = name,
         tests = [
-            ":alwayslink_is_passed_on_test",
-            ":import_reaches_indirect_dependents_test",
-            ":import_with_several_sources_test",
-            ":imported_shared_library_runs_test",
-            ":module_file_directory_is_searched_test",
-            ":modules_only_test",
-            ":provides_modules_and_archive_test",
-            ":uses_imported_module_test",
+            _test_program_uses_imported_module,
+            _test_import_reaches_indirect_dependents,
+            _test_import_with_two_sources,
+            _test_import_provides_modules_and_archive,
+            _test_module_file_directory_is_on_compile_line,
+            _test_alwayslink_reaches_ccinfo,
+            _test_import_with_modules_only_links_nothing,
+            _test_imported_shared_library_runs,
         ],
     )

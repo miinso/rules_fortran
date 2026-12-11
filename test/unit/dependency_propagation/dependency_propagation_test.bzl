@@ -1,7 +1,8 @@
 """Unit tests for dependency propagation in fortran_library."""
 
-load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
+load("@rules_testing//lib:analysis_test.bzl", "analysis_test", "test_suite")
+load("@rules_testing//lib:util.bzl", "util")
 load("//fortran:defs.bzl", "fortran_library")
 load("//fortran/private:providers.bzl", "FortranInfo")
 
@@ -14,180 +15,189 @@ def _archive_names(target):
         if library.static_library != None
     ]
 
-def _transitive_deps_propagate_test_impl(ctx):
-    """Test that dependencies propagate transitively through the build graph.
+def _archive_of(target):
+    return "lib{}.a".format(target.label.name)
 
-    lib_a <- lib_b <- lib_c
-    lib_c should have access to all libraries from lib_a and lib_b.
-    """
-    env = analysistest.begin(ctx)
-    target = analysistest.target_under_test(env)
-
-    # archives of lib_a, lib_b, and lib_c itself
-    names = _archive_names(target)
-    for expected in ["liblib_a.a", "liblib_b.a", "liblib_c.a"]:
-        asserts.true(env, expected in names, "Expected {} among {}".format(expected, names))
-
-    return analysistest.end(env)
-
-transitive_deps_propagate_test = analysistest.make(
-    _transitive_deps_propagate_test_impl,
-)
-
-def _diamond_deps_deduplicate_test_impl(ctx):
-    """Test that diamond dependencies are deduplicated.
-
-    lib_d depends on lib_b and lib_c, both of which depend on lib_a.
-    lib_a should not appear twice in lib_d's transitive deps.
-    """
-
-    # Picture:
-    #     lib_d
-    #    /     \
-    # lib_b   lib_c
-    #    \     /
-    #     lib_a
-
-    env = analysistest.begin(ctx)
-    target = analysistest.target_under_test(env)
-
-    # Check for duplicates by comparing list length to set length
-    lib_paths = _archive_names(target)
-    unique_paths = {path: True for path in lib_paths}
-    asserts.true(env, "libdiamond_base.a" in lib_paths, "Expected libdiamond_base.a among {}".format(lib_paths))
-
-    asserts.equals(
-        env,
-        len(lib_paths),
-        len(unique_paths),
-        "Diamond dependencies should be deduplicated (found {} libs, {} unique)".format(
-            len(lib_paths),
-            len(unique_paths),
-        ),
+# Scenario: a library carries the archives of its whole dependency chain
+# Given a base library
+# And a middle library that depends on it
+# When a top library depends only on the middle library
+# Then the top library's CcInfo holds the archives of all three libraries
+def _test_library_carries_transitive_archives(name):
+    util.helper_target(
+        fortran_library,
+        name = name + "_base",
+        srcs = ["lib_a.f90"],
+    )
+    util.helper_target(
+        fortran_library,
+        name = name + "_middle",
+        srcs = ["lib_b.f90"],
+        deps = [name + "_base"],
+    )
+    util.helper_target(
+        fortran_library,
+        name = name + "_top",
+        srcs = ["lib_c.f90"],
+        deps = [name + "_middle"],
+    )
+    analysis_test(
+        name = name,
+        impl = _test_library_carries_transitive_archives_impl,
+        targets = {
+            "base": name + "_base",
+            "middle": name + "_middle",
+            "top": name + "_top",
+        },
     )
 
-    # NOTE: dedup is guaranteed but the order (which comes first lib_b or lib_c) might not be
+def _test_library_carries_transitive_archives_impl(env, targets):
+    env.expect.that_collection(
+        _archive_names(targets.top),
+        expr = "archives in the top library's CcInfo",
+    ).contains_at_least([
+        _archive_of(targets.base),
+        _archive_of(targets.middle),
+        _archive_of(targets.top),
+    ])
 
-    return analysistest.end(env)
-
-diamond_deps_deduplicate_test = analysistest.make(
-    _diamond_deps_deduplicate_test_impl,
-)
-
-def _no_srcs_library_propagates_deps_test_impl(ctx):
-    """Test that libraries with no srcs still propagate dependencies.
-
-    This is the 'aggregator library' pattern - a library that just bundles deps.
-    """
-    env = analysistest.begin(ctx)
-    target = analysistest.target_under_test(env)
-
-    # Should still provide FortranInfo
-    asserts.true(
-        env,
-        FortranInfo in target,
-        "Library with no srcs must still provide FortranInfo",
+# Scenario: a library reached by two paths appears once
+# Given a base library
+# And a left library and a right library that each depend on it
+# When a top library depends on the left library and the right library
+# Then the top library's CcInfo holds each of the four archives exactly once
+# And no archive name in the CcInfo repeats
+def _test_diamond_archives_appear_once(name):
+    #      top
+    #     /   \
+    #  left   right
+    #     \   /
+    #     base
+    util.helper_target(
+        fortran_library,
+        name = name + "_base",
+        srcs = ["diamond_base.f90"],
+    )
+    util.helper_target(
+        fortran_library,
+        name = name + "_left",
+        srcs = ["diamond_left.f90"],
+        deps = [name + "_base"],
+    )
+    util.helper_target(
+        fortran_library,
+        name = name + "_right",
+        srcs = ["diamond_right.f90"],
+        deps = [name + "_base"],
+    )
+    util.helper_target(
+        fortran_library,
+        name = name + "_top",
+        srcs = ["diamond_top.f90"],
+        deps = [
+            name + "_left",
+            name + "_right",
+        ],
+    )
+    analysis_test(
+        name = name,
+        impl = _test_diamond_archives_appear_once_impl,
+        targets = {
+            "base": name + "_base",
+            "left": name + "_left",
+            "right": name + "_right",
+            "top": name + "_top",
+        },
     )
 
-    # Should still provide CcInfo
-    asserts.true(
-        env,
-        CcInfo in target,
-        "Library with no srcs must still provide CcInfo",
+def _test_diamond_archives_appear_once_impl(env, targets):
+    # the order of left and right is not part of the claim
+    diamond = [
+        _archive_of(targets.base),
+        _archive_of(targets.left),
+        _archive_of(targets.right),
+        _archive_of(targets.top),
+    ]
+    names = _archive_names(targets.top)
+    env.expect.that_collection(
+        names,
+        expr = "archives in the top library's CcInfo",
+    ).transform(
+        "archives of the diamond",
+        filter = lambda archive: archive in diamond,
+    ).contains_exactly(diamond)
+
+    # the fortran runtime archives count here too
+    unique = {archive: True for archive in names}
+    env.expect.that_int(len(names), expr = "number of archives").equals(len(unique))
+
+# Scenario: a library without sources passes on what its dependencies offer
+# Given a base library
+# And a second library that depends on it
+# When a library with no sources depends on both
+# Then the library with no sources provides FortranInfo and CcInfo
+# And its CcInfo holds the archives of both dependencies
+# And its FortranInfo holds the module directories of both dependencies
+def _test_library_without_sources_passes_on_deps(name):
+    util.helper_target(
+        fortran_library,
+        name = name + "_base",
+        srcs = ["lib_a.f90"],
+    )
+    util.helper_target(
+        fortran_library,
+        name = name + "_second",
+        srcs = ["lib_b.f90"],
+        deps = [name + "_base"],
+    )
+    util.helper_target(
+        fortran_library,
+        name = name + "_group",
+        deps = [
+            name + "_base",
+            name + "_second",
+        ],
+    )
+    analysis_test(
+        name = name,
+        impl = _test_library_without_sources_passes_on_deps_impl,
+        targets = {
+            "base": name + "_base",
+            "group": name + "_group",
+            "second": name + "_second",
+        },
     )
 
-    # Should have libraries from deps even though it has no srcs
-    names = _archive_names(target)
-    for expected in ["liblib_a.a", "liblib_b.a"]:
-        asserts.true(env, expected in names, "Library with no srcs should propagate {} (got {})".format(expected, names))
+def _test_library_without_sources_passes_on_deps_impl(env, targets):
+    group = env.expect.that_target(targets.group)
+    group.has_provider(FortranInfo)
+    group.has_provider(CcInfo)
 
-    return analysistest.end(env)
+    env.expect.that_collection(
+        _archive_names(targets.group),
+        expr = "archives in the grouping library's CcInfo",
+    ).contains_at_least([
+        _archive_of(targets.base),
+        _archive_of(targets.second),
+    ])
 
-no_srcs_library_propagates_deps_test = analysistest.make(
-    _no_srcs_library_propagates_deps_test_impl,
-)
+    # a module dir is owned by the library that compiled it
+    modules = targets.group[FortranInfo].transitive_modules.to_list()
+    env.expect.that_collection(
+        [module.owner.name for module in modules],
+        expr = "owners of the module directories in FortranInfo",
+    ).contains_exactly([
+        targets.base.label.name,
+        targets.second.label.name,
+    ])
 
 def dependency_propagation_test_suite(name):
     """Test suite for dependency propagation."""
-
-    # Linear chain: lib_a <- lib_b <- lib_c
-    fortran_library(
-        name = "lib_a",
-        srcs = ["lib_a.f90"],
-        tags = ["manual"],
-    )
-
-    fortran_library(
-        name = "lib_b",
-        srcs = ["lib_b.f90"],
-        deps = [":lib_a"],
-        tags = ["manual"],
-    )
-
-    fortran_library(
-        name = "lib_c",
-        srcs = ["lib_c.f90"],
-        deps = [":lib_b"],
-        tags = ["manual"],
-    )
-
-    # Diamond pattern
-    fortran_library(
-        name = "diamond_base",
-        srcs = ["diamond_base.f90"],
-        tags = ["manual"],
-    )
-
-    fortran_library(
-        name = "diamond_left",
-        srcs = ["diamond_left.f90"],
-        deps = [":diamond_base"],
-        tags = ["manual"],
-    )
-
-    fortran_library(
-        name = "diamond_right",
-        srcs = ["diamond_right.f90"],
-        deps = [":diamond_base"],
-        tags = ["manual"],
-    )
-
-    fortran_library(
-        name = "diamond_top",
-        srcs = ["diamond_top.f90"],
-        deps = [":diamond_left", ":diamond_right"],
-        tags = ["manual"],
-    )
-
-    # Aggregator library (no srcs)
-    fortran_library(
-        name = "aggregator",
-        deps = [":lib_a", ":lib_b"],
-        tags = ["manual"],
-    )
-
-    # Create tests
-    transitive_deps_propagate_test(
-        name = "transitive_deps_propagate_test",
-        target_under_test = ":lib_c",
-    )
-
-    diamond_deps_deduplicate_test(
-        name = "diamond_deps_deduplicate_test",
-        target_under_test = ":diamond_top",
-    )
-
-    no_srcs_library_propagates_deps_test(
-        name = "no_srcs_library_propagates_deps_test",
-        target_under_test = ":aggregator",
-    )
-
-    # Bundle into test suite
-    native.test_suite(
+    test_suite(
         name = name,
         tests = [
-            ":transitive_deps_propagate_test",
-            ":diamond_deps_deduplicate_test",
-            ":no_srcs_library_propagates_deps_test",
+            _test_library_carries_transitive_archives,
+            _test_diamond_archives_appear_once,
+            _test_library_without_sources_passes_on_deps,
         ],
     )

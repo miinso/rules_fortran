@@ -1,16 +1,15 @@
 #!/usr/bin/env bash
 
 # Scenario: a root module with a toolchain of its own fetches no flang
-#   Given the root module registers a fortran toolchain that covers the
-#     target platform and the execution platform
-#   When the project is analyzed
-#   Then the root toolchain is the one resolved
-#   And no flang archive is fetched
+# Given a root module that registers a fortran toolchain for every platform
+# When Bazel analyzes the project
+# Then the compile action runs the root toolchain's compiler
+# And Bazel fetches no flang archive
 #
 # Scenario: the system gfortran builds and runs the project
-#   Given /usr/bin/gfortran exists on a linux host
-#   When the same project is built and tested
-#   Then the test passes
+# Given a linux host with /usr/bin/gfortran
+# When Bazel builds and tests the same project
+# Then the test passes
 
 set -euo pipefail
 

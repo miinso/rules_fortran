@@ -51,7 +51,7 @@ params chain "${srcs[@]}"
 [ "$(text chain/order | sed -n 1p)" = "\"chain/m02999.f90\"" ] || fail "chain: first is $(text chain/order | sed -n 1p)"
 [ "$(wc -l < chain/order | tr -d ' ')" = "$n" ] || fail "chain: expected $n lines"
 
-# Scenario: one statement over many lines
+# Scenario: one statement over 20000 lines
 # Given a fixed-form DATA statement continued over 20000 lines, then a USE
 # When the scanner runs (with a small stack where the shell can set one)
 # Then it reads the USE after it
@@ -93,10 +93,10 @@ case "$out" in
   *) fail "dup: message was: $out" ;;
 esac
 
-# Scenario: an include file that is not declared
+# Scenario: an include file outside the declared inputs
 # Given a source including a file that exists but is not in the params
 # When the scanner runs
-# Then the file is not read, so the scan stays limited to declared inputs
+# Then the scanner leaves the file unread, so the scan stays limited to declared inputs
 mkdir -p undeclared
 printf 'module hidden\nend module\n' > undeclared/hidden.inc
 printf "include 'hidden.inc'\nmodule shown\nend module\n" > undeclared/a.f90
@@ -118,10 +118,10 @@ params nomod "src nomod/x.f90" "src nomod/y.f90"
 [ "$(text nomod/order)" = "\"nomod/empty.f90\"" ] || fail "nomod: order was $(text nomod/order)"
 grep -q "^subroutine rules_fortran_module_pass_placeholder" nomod/empty.f90 || fail "nomod: placeholder has no code"
 
-# Scenario: paths that a response file could misread
+# Scenario: paths that a response file misreads when unquoted
 # Given sources whose paths hold a blank or a double quote (not on windows), or start with -
 # When the scanner runs
-# Then each is written quoted and escaped, and the - one gets ./ in front
+# Then the scanner writes each quoted and escaped, and puts ./ in front of the - one
 mkdir -p -- "odd dir" -dash
 printf 'module o1\nend module\n' > "odd dir/a.f90"
 printf 'module o2\nend module\n' > -dash/b.f90

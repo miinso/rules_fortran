@@ -1,74 +1,59 @@
 """Unit tests for sources of one target that use each other's modules."""
 
-load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
+load("@rules_testing//lib:analysis_test.bzl", "analysis_test", "test_suite")
+load("@rules_testing//lib:util.bzl", "TestingAspectInfo", "util")
 load("//fortran:defs.bzl", "FortranInfo", "fortran_library", "fortran_test")
 
-def _count(env, mnemonic):
-    return len([a for a in analysistest.target_actions(env) if a.mnemonic == mnemonic])
+# shared by two scenarios: a module, a module that uses it and a submodule
+_SOLVER = "intra_target_modules_solver"
 
-def _module_pass_actions_test_impl(ctx):
-    """Test that a target with several sources orders and builds its modules once."""
-    env = analysistest.begin(ctx)
-    target = analysistest.target_under_test(env)
-
-    asserts.equals(env, 1, _count(env, "FortranModuleOrder"), "Expected one scan of the sources")
-    asserts.equals(env, 1, _count(env, "FortranModules"), "Expected one module pass")
-    asserts.equals(env, 3, _count(env, "FortranCompile"), "Expected one compile per source")
-
-    modules = target[FortranInfo].transitive_modules.to_list()
-    asserts.equals(env, 1, len(modules), "Dependents should get one module directory for the whole target")
-
-    return analysistest.end(env)
-
-module_pass_actions_test = analysistest.make(_module_pass_actions_test_impl)
-
-def _no_module_pass_for_one_source_test_impl(ctx):
-    """Test that a single-source target is compiled directly."""
-    env = analysistest.begin(ctx)
-
-    asserts.equals(env, 0, _count(env, "FortranModuleOrder"), "A single source needs no ordering")
-    asserts.equals(env, 0, _count(env, "FortranModules"), "A single source needs no module pass")
-    asserts.equals(env, 1, _count(env, "FortranCompile"))
-
-    return analysistest.end(env)
-
-no_module_pass_for_one_source_test = analysistest.make(_no_module_pass_for_one_source_test_impl)
-
-def intra_target_modules_test_suite(name):
-    """Test suite for modules shared between the sources of one target.
-
-    Args:
-      name: name of the test suite.
-    """
-
+def _fixtures():
     # srcs listed against their dependency order on purpose
-    fortran_library(
-        name = "solver",
+    util.helper_target(
+        fortran_library,
+        name = _SOLVER,
         srcs = [
             "solver_sub.f90",
             "solver.f90",
             "types.f90",
         ],
-        tags = ["manual"],
     )
 
-    # Scenario: a library's sources use each other's modules
-    # Given a fortran_library with a module, a module that uses it and a submodule
-    # And the sources listed in the reverse of their dependency order
-    # When a program linking the library is built and run
-    # Then it compiles and returns the value computed through all three
+_SCAN = "FortranModuleOrder"
+_MODULE_PASS = "FortranModules"
+_COMPILE = "FortranCompile"
+
+def _expect_scan_pass_and_compile_actions(env, target, expected):
+    # archive and other actions of the target are left out
+    mnemonics = [
+        action.mnemonic
+        for action in target[TestingAspectInfo].actions
+        if action.mnemonic in (_SCAN, _MODULE_PASS, _COMPILE)
+    ]
+    env.expect.that_collection(
+        mnemonics,
+        expr = "scan, module pass and compile actions",
+    ).contains_exactly(expected)
+
+# Scenario: a library's sources use each other's modules
+# Given a library with a module, a module that uses it and a submodule
+# And the library lists its sources in the reverse of their dependency order
+# When Bazel builds and runs a test that links the library
+# Then the test returns the value computed through all three sources
+def _test_library_sources_use_each_other(name):
     fortran_test(
-        name = "library_sources_use_each_other_test",
+        name = name,
         srcs = ["main.f90"],
-        deps = [":solver"],
+        deps = [_SOLVER],
     )
 
-    # Scenario: a program and its modules in one target
-    # Given a fortran_test whose srcs hold the program and every module it uses
-    # When it is built and run
-    # Then the program sees the modules of its sibling sources
+# Scenario: a program and its modules in one target
+# Given a test whose srcs hold the program and every module the program uses
+# When Bazel builds and runs the test
+# Then the program sees the modules of its sibling sources
+def _test_program_and_modules_in_one_target(name):
     fortran_test(
-        name = "program_and_modules_in_one_target_test",
+        name = name,
         srcs = [
             "main.f90",
             "solver_sub.f90",
@@ -77,13 +62,15 @@ def intra_target_modules_test_suite(name):
         ],
     )
 
-    # Scenario: fixed form, free form and preprocessed sources together
-    # Given a target mixing a .f source, a .F90 module with a define and a .f90 module
-    # And each using a module from one of the others
-    # When it is built and run
-    # Then every source is read in its own form and the define reaches the .F90 module
+# Scenario: fixed form, free form and preprocessed sources together
+# Given a test with a .f source, a .F90 module with a define and a .f90 module
+# And each source uses a module from one of the others
+# When Bazel builds and runs the test
+# Then the compiler reads every source in its own form
+# And the define reaches the .F90 module
+def _test_mixed_source_forms_use_each_other(name):
     fortran_test(
-        name = "mixed_source_forms_use_each_other_test",
+        name = name,
         srcs = [
             "mixed_main.f90",
             "legacy.f",
@@ -93,38 +80,51 @@ def intra_target_modules_test_suite(name):
         defines = ["SCALE=3"],
     )
 
-    # Scenario: modules of a target are built once, up front
-    # Given a fortran_library with three sources
-    # When its actions are created
-    # Then there is one scan, one module pass and one compile per source
-    # And dependents receive a single module directory
-    module_pass_actions_test(
-        name = "module_pass_actions_test",
-        target_under_test = ":solver",
-    )
+# Scenario: a library builds its modules once, up front
+# Given a library with three sources
+# When Bazel analyzes the library
+# Then the library has one scan action and one module pass action
+# And the library has one compile action per source
+# And dependents receive a single module directory
+def _test_three_sources_get_one_module_pass(name):
+    analysis_test(name = name, impl = _test_three_sources_get_one_module_pass_impl, target = _SOLVER)
 
-    fortran_library(
-        name = "single",
+def _test_three_sources_get_one_module_pass_impl(env, target):
+    _expect_scan_pass_and_compile_actions(env, target, [_SCAN, _MODULE_PASS] + 3 * [_COMPILE])
+
+    modules = target[FortranInfo].transitive_modules.to_list()
+    env.expect.that_collection(modules, expr = "module directories for dependents").has_size(1)
+
+# Scenario: a single source skips the module pass
+# Given a library with one source
+# When Bazel analyzes the library
+# Then the library has one compile action
+# And the library has no scan action and no module pass action
+def _test_one_source_gets_no_module_pass(name):
+    util.helper_target(
+        fortran_library,
+        name = name + "_single",
         srcs = ["single.f90"],
-        tags = ["manual"],
     )
+    analysis_test(name = name, impl = _test_one_source_gets_no_module_pass_impl, target = name + "_single")
 
-    # Scenario: a single source skips the module pass
-    # Given a fortran_library with one source
-    # When its actions are created
-    # Then there is no scan and no module pass, only the compile
-    no_module_pass_for_one_source_test(
-        name = "no_module_pass_for_one_source_test",
-        target_under_test = ":single",
-    )
+def _test_one_source_gets_no_module_pass_impl(env, target):
+    _expect_scan_pass_and_compile_actions(env, target, [_COMPILE])
 
-    native.test_suite(
+def intra_target_modules_test_suite(name):
+    """Test suite for modules shared between the sources of one target.
+
+    Args:
+      name: name of the test suite.
+    """
+    _fixtures()
+    test_suite(
         name = name,
         tests = [
-            ":library_sources_use_each_other_test",
-            ":mixed_source_forms_use_each_other_test",
-            ":module_pass_actions_test",
-            ":no_module_pass_for_one_source_test",
-            ":program_and_modules_in_one_target_test",
+            _test_library_sources_use_each_other,
+            _test_program_and_modules_in_one_target,
+            _test_mixed_source_forms_use_each_other,
+            _test_three_sources_get_one_module_pass,
+            _test_one_source_gets_no_module_pass,
         ],
     )

@@ -1,23 +1,82 @@
 """Unit tests for the data attribute."""
 
-load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
+load("@rules_testing//lib:analysis_test.bzl", "analysis_test", "test_suite")
+load("@rules_testing//lib:util.bzl", "util")
 load("//fortran:defs.bzl", "fortran_binary", "fortran_library", "fortran_test")
 
-def _data_in_runfiles_test_impl(ctx):
-    """Test that the data file is in the target's runfiles."""
-    env = analysistest.begin(ctx)
-    target = analysistest.target_under_test(env)
+# ----- then-steps, shared between scenarios -----
 
-    runfiles = [f.short_path for f in target[DefaultInfo].default_runfiles.files.to_list()]
-    asserts.true(
-        env,
-        "test/unit/data/input.txt" in runfiles,
-        "Expected input.txt in runfiles, got {}".format(runfiles),
+def _runfiles_hold_data_file(env, target):
+    env.expect.that_target(target).runfiles().contains("{workspace}/test/unit/data/input.txt")
+
+# ----- scenarios -----
+
+# Scenario: a binary carries its data files
+# Given a binary with a file in data
+# When Bazel collects the binary's runfiles
+# Then the runfiles hold the file
+def _test_binary_runfiles_hold_data(name):
+    util.helper_target(
+        fortran_binary,
+        name = name + "_bin",
+        srcs = ["main.f90"],
+        data = ["input.txt"],
     )
+    analysis_test(name = name, impl = _runfiles_hold_data_file, target = name + "_bin")
 
-    return analysistest.end(env)
+# Scenario: a test carries its data files
+# Given a test with a file in data
+# When Bazel collects the test's runfiles
+# Then the runfiles hold the file
+def _test_test_runfiles_hold_data(name):
+    util.helper_target(
+        fortran_test,
+        name = name + "_subject",
+        srcs = ["main.f90"],
+        data = ["input.txt"],
+    )
+    analysis_test(name = name, impl = _runfiles_hold_data_file, target = name + "_subject")
 
-data_in_runfiles_test = analysistest.make(_data_in_runfiles_test_impl)
+# Scenario: a library's data files reach the binary that links it
+# Given a library with a file in data
+# And a binary that depends on the library through a second library
+# When Bazel collects the binary's runfiles
+# Then the runfiles hold the file
+def _test_library_data_reaches_binary_runfiles(name):
+    util.helper_target(
+        fortran_library,
+        name = name + "_lib",
+        srcs = ["lib.f90"],
+        data = ["input.txt"],
+    )
+    util.helper_target(
+        fortran_library,
+        name = name + "_middle",
+        deps = [name + "_lib"],
+    )
+    util.helper_target(
+        fortran_binary,
+        name = name + "_bin",
+        srcs = ["main.f90"],
+        deps = [name + "_middle"],
+    )
+    analysis_test(name = name, impl = _runfiles_hold_data_file, target = name + "_bin")
+
+# Scenario: a test reads its data file at run time
+# Given a test with a file in data
+# When the test opens the file by its workspace-relative path
+# Then the test reads the expected value
+def _test_reads_data_at_run_time(name):
+    fortran_test(
+        name = name,
+        srcs = ["reads_data.f90"],
+        data = ["input.txt"],
+        # windows has no runfiles tree unless --enable_runfiles is set, so skip there
+        target_compatible_with = select({
+            "@platforms//os:windows": ["@platforms//:incompatible"],
+            "//conditions:default": [],
+        }),
+    )
 
 def data_test_suite(name):
     """Test suite for the data attribute.
@@ -25,90 +84,12 @@ def data_test_suite(name):
     Args:
       name: name of the test suite.
     """
-
-    # Scenario: a binary carries its data files
-    # Given a fortran_binary with a file in data
-    # When its runfiles are collected
-    # Then the file is among them
-    fortran_binary(
-        name = "bin_with_data",
-        srcs = ["main.f90"],
-        data = ["input.txt"],
-        tags = ["manual"],
-    )
-
-    data_in_runfiles_test(
-        name = "binary_data_in_runfiles_test",
-        target_under_test = ":bin_with_data",
-    )
-
-    # Scenario: a test carries its data files
-    # Given a fortran_test with a file in data
-    # When its runfiles are collected
-    # Then the file is among them
-    fortran_test(
-        name = "test_with_data",
-        srcs = ["main.f90"],
-        data = ["input.txt"],
-        tags = ["manual"],
-    )
-
-    data_in_runfiles_test(
-        name = "test_data_in_runfiles_test",
-        target_under_test = ":test_with_data",
-    )
-
-    # Scenario: a library's data files reach the binary that links it
-    # Given a fortran_library with a file in data
-    # And a binary that depends on the library through a second library
-    # When the binary's runfiles are collected
-    # Then the file is among them
-    fortran_library(
-        name = "lib_with_data",
-        srcs = ["lib.f90"],
-        data = ["input.txt"],
-        tags = ["manual"],
-    )
-
-    fortran_library(
-        name = "lib_over_data",
-        deps = [":lib_with_data"],
-        tags = ["manual"],
-    )
-
-    fortran_binary(
-        name = "bin_over_lib_with_data",
-        srcs = ["main.f90"],
-        deps = [":lib_over_data"],
-        tags = ["manual"],
-    )
-
-    data_in_runfiles_test(
-        name = "library_data_in_runfiles_test",
-        target_under_test = ":bin_over_lib_with_data",
-    )
-
-    # Scenario: a test reads its data file at run time
-    # Given a fortran_test with a file in data
-    # When the test opens the file by its workspace-relative path
-    # Then it reads the expected value
-    # windows has no runfiles tree unless --enable_runfiles is set, so skip there
-    fortran_test(
-        name = "reads_data_test",
-        srcs = ["reads_data.f90"],
-        data = ["input.txt"],
-        target_compatible_with = select({
-            "@platforms//os:windows": ["@platforms//:incompatible"],
-            "//conditions:default": [],
-        }),
-    )
-
-    native.test_suite(
+    test_suite(
         name = name,
         tests = [
-            ":binary_data_in_runfiles_test",
-            ":test_data_in_runfiles_test",
-            ":library_data_in_runfiles_test",
-            ":reads_data_test",
+            _test_binary_runfiles_hold_data,
+            _test_test_runfiles_hold_data,
+            _test_library_data_reaches_binary_runfiles,
+            _test_reads_data_at_run_time,
         ],
     )

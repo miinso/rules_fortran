@@ -1,127 +1,102 @@
 """Unit tests for Fortran/C interoperability."""
 
-load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
+load("@rules_testing//lib:analysis_test.bzl", "analysis_test", "test_suite")
+load("@rules_testing//lib:truth.bzl", "matching")
+load("@rules_testing//lib:util.bzl", "util")
 load("//fortran:defs.bzl", "fortran_binary", "fortran_library")
 
-def _fortran_library_compile_excludes_cc_link_flags_test_impl(ctx):
-    """Test that fortran_library compile actions don't include cc_library link flags.
+# flags no toolchain adds by itself
+_LINK_DIR = "-Lrules_fortran_test_marker_dir"
+_LINKOPT = "-lrules_fortran_test_marker"
 
-    Compile actions should only have compilation flags, not link flags from deps.
-    """
-    env = analysistest.begin(ctx)
-    target = analysistest.target_under_test(env)
+# shared by both scenarios: a C library with a library search path and a linkopt
+_C_LIB = "cc_interop_c_lib"
 
-    # Get compile actions
-    actions = analysistest.target_actions(env)
-    compile_actions = [a for a in actions if a.mnemonic == "FortranCompile"]
-
-    asserts.true(
-        env,
-        len(compile_actions) > 0,
-        "Expected at least one FortranCompile action",
+def _fixtures():
+    util.helper_target(
+        cc_library,
+        name = _C_LIB,
+        srcs = ["c_helper.c"],
+        hdrs = ["c_helper.h"],
+        linkopts = [_LINK_DIR, _LINKOPT],
     )
 
-    # Check that compile actions don't have -L flags (link-time flags)
-    for action in compile_actions:
-        for arg in action.argv:
-            asserts.false(
-                env,
-                arg.startswith("-L"),
-                "FortranCompile action should not have link flags like -L: {}".format(arg),
-            )
+def _own_archives(target):
+    # archives of the target itself, picked like the link step picks them
+    # (static, else pic static: linux cc toolchains give only the pic one)
+    archives = []
+    for linker_input in target[CcInfo].linking_context.linker_inputs.to_list():
+        if linker_input.owner != target.label:
+            continue
+        for library in linker_input.libraries:
+            archive = library.static_library or library.pic_static_library
+            if archive != None:
+                archives.append(archive)
+    return archives
 
-    return analysistest.end(env)
-
-fortran_library_compile_excludes_cc_link_flags_test = analysistest.make(
-    _fortran_library_compile_excludes_cc_link_flags_test_impl,
-)
-
-def _fortran_binary_link_includes_cc_flags_test_impl(ctx):
-    """Test that fortran_binary link actions include cc_library link flags.
-
-    Binary link actions should have library files from cc_library deps.
-    """
-    env = analysistest.begin(ctx)
-    target = analysistest.target_under_test(env)
-
-    # Get all actions
-    actions = analysistest.target_actions(env)
-
-    # Find the link action (could be CppLink, FortranLink, or other)
-    link_action = None
-    for action in actions:
-        # Link actions typically have "Link" in mnemonic
-        if "Link" in action.mnemonic:
-            link_action = action
-            break
-
-    asserts.true(
-        env,
-        link_action != None,
-        "Expected to find a link action for fortran_binary",
+# Scenario: a C library's link flags stay off the Fortran compile line
+# Given a C library with a library search path and a linkopt
+# When a Fortran library depends on that C library
+# Then the compile line of the Fortran library holds no -L flag
+# And the compile line does not hold the linkopt
+def _test_cc_link_flags_stay_off_compile_line(name):
+    util.helper_target(
+        fortran_library,
+        name = name + "_lib",
+        srcs = ["fortran_module.f90"],
+        deps = [_C_LIB],
+    )
+    analysis_test(
+        name = name,
+        impl = _test_cc_link_flags_stay_off_compile_line_impl,
+        target = name + "_lib",
     )
 
-    if link_action:
-        # Check that link action references the cc_library
-        action_str = str(link_action.argv)
-        has_cc_lib = "cc_dep" in action_str or "c_helper" in action_str
+def _test_cc_link_flags_stay_off_compile_line_impl(env, target):
+    argv = env.expect.that_target(target).action_named("FortranCompile").argv()
+    argv.not_contains_predicate(matching.str_startswith("-L"))
+    argv.not_contains(_LINKOPT)
 
-        asserts.true(
-            env,
-            has_cc_lib,
-            "Expected fortran_binary link action to include cc_library dependency",
-        )
+# Scenario: a binary links the C library it depends on
+# Given a C library with a library search path and a linkopt
+# When a Fortran binary depends on that C library
+# Then the link action takes the C library's archive as an input
+# And the archive's path is on the link line
+# And the search path and the linkopt are on the link line
+def _test_binary_links_cc_library(name):
+    util.helper_target(
+        fortran_binary,
+        name = name + "_bin",
+        srcs = ["fortran_main.f90"],
+        deps = [_C_LIB],
+    )
+    analysis_test(
+        name = name,
+        impl = _test_binary_links_cc_library_impl,
+        targets = {
+            "bin": name + "_bin",
+            "c_lib": _C_LIB,
+        },
+    )
 
-    return analysistest.end(env)
+def _test_binary_links_cc_library_impl(env, targets):
+    archives = _own_archives(targets.c_lib)
+    env.expect.that_collection(archives, expr = "archives of the C library").has_size(1)
 
-fortran_binary_link_includes_cc_flags_test = analysistest.make(
-    _fortran_binary_link_includes_cc_flags_test_impl,
-)
+    link = env.expect.that_target(targets.bin).action_named("FortranLink")
+    link.inputs().contains_at_least(archives)
+    link.argv().contains_at_least([archive.path for archive in archives])
+    link.argv().contains_at_least([_LINK_DIR, _LINKOPT])
 
 def cc_interop_test_suite(name):
     """Test suite for Fortran/C interoperability."""
-
-    # Create a simple C library
-    cc_library(
-        name = "cc_dep",
-        srcs = ["c_helper.c"],
-        hdrs = ["c_helper.h"],
-        tags = ["manual"],
-    )
-
-    # Create fortran_library that depends on cc_library
-    fortran_library(
-        name = "fortran_with_cc_dep",
-        srcs = ["fortran_module.f90"],
-        deps = [":cc_dep"],
-        tags = ["manual"],
-    )
-
-    # Create fortran_binary that depends on cc_library
-    fortran_binary(
-        name = "fortran_bin_with_cc_dep",
-        srcs = ["fortran_main.f90"],
-        deps = [":cc_dep"],
-        tags = ["manual"],
-    )
-
-    # Create tests
-    fortran_library_compile_excludes_cc_link_flags_test(
-        name = "library_compile_excludes_cc_link_flags_test",
-        target_under_test = ":fortran_with_cc_dep",
-    )
-
-    fortran_binary_link_includes_cc_flags_test(
-        name = "binary_link_includes_cc_flags_test",
-        target_under_test = ":fortran_bin_with_cc_dep",
-    )
-
-    # Bundle into test suite
-    native.test_suite(
+    _fixtures()
+    test_suite(
         name = name,
         tests = [
-            ":library_compile_excludes_cc_link_flags_test",
-            ":binary_link_includes_cc_flags_test",
+            _test_cc_link_flags_stay_off_compile_line,
+            _test_binary_links_cc_library,
         ],
     )

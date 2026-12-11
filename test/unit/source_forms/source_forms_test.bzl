@@ -1,56 +1,160 @@
 """Unit tests for how a source's extension picks source form and preprocessing."""
 
-load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
 load("@bazel_skylib//rules:build_test.bzl", "build_test")
 load("@bazel_skylib//rules:write_file.bzl", "write_file")
+load("@rules_testing//lib:analysis_test.bzl", "analysis_test", "test_suite")
+load("@rules_testing//lib:util.bzl", "util")
 load("//fortran:defs.bzl", "fortran_library")
-load("//test/unit:common.bzl", "assert_argv_contains", "assert_argv_contains_not")
 
-# extension -> (source form flag, preprocessed)
-_EXTENSIONS = {
-    "F": ("-ffixed-form", True),
-    "F03": ("-ffree-form", True),
-    "F08": ("-ffree-form", True),
-    "F90": ("-ffree-form", True),
-    "F95": ("-ffree-form", True),
-    "f": ("-ffixed-form", False),
-    "f03": ("-ffree-form", False),
-    "f08": ("-ffree-form", False),
-    "f90": ("-ffree-form", False),
-    "f95": ("-ffree-form", False),
-}
+_EXTENSIONS = ["F", "F03", "F08", "F90", "F95", "f", "f03", "f08", "f90", "f95"]
 
-_OTHER_FORM = {
-    "-ffixed-form": "-ffree-form",
-    "-ffree-form": "-ffixed-form",
-}
+def _lib(extension):
+    """Name of the fixture library whose one source has this extension."""
 
-def _source_form_test_impl(ctx):
-    """Test that the compile action carries the form and preprocessing flags for the extension."""
-    env = analysistest.begin(ctx)
+    # upper/ and lower/ keep F90 and f90 apart on case-insensitive filesystems
+    case = "upper" if extension.isupper() else "lower"
+    return "source_forms_{}_{}".format(case, extension.lower())
 
-    actions = analysistest.target_actions(env)
-    compile_actions = [a for a in actions if a.mnemonic == "FortranCompile"]
-    asserts.equals(env, 1, len(compile_actions), "Expected exactly one FortranCompile action")
-    compile_action = compile_actions[0]
+# shared by the scenario of each extension and the build scenario
+def _fixtures():
+    for extension in _EXTENSIONS:
+        lib = _lib(extension)
+        write_file(
+            name = lib + "_src",
+            out = "{}/src.{}".format(lib, extension),
+            # leading blanks make this valid in both fixed and free form
+            content = [
+                "      subroutine " + lib,
+                "      end",
+                "",
+            ],
+        )
+        util.helper_target(
+            fortran_library,
+            name = lib,
+            srcs = [lib + "_src"],
+        )
 
-    assert_argv_contains(env, compile_action, ctx.attr.form)
-    assert_argv_contains_not(env, compile_action, _OTHER_FORM[ctx.attr.form])
+# ----- then-steps, shared between scenarios -----
 
-    if ctx.attr.preprocessed:
-        assert_argv_contains(env, compile_action, "-cpp")
-    else:
-        assert_argv_contains_not(env, compile_action, "-cpp")
+def _compile_line(env, target):
+    return env.expect.that_target(target).action_named("FortranCompile").argv()
 
-    return analysistest.end(env)
+def _fixed_form(env, target):
+    _compile_line(env, target).contains("-ffixed-form")
+    _compile_line(env, target).not_contains("-ffree-form")
 
-source_form_test = analysistest.make(
-    _source_form_test_impl,
-    attrs = {
-        "form": attr.string(),
-        "preprocessed": attr.bool(),
-    },
-)
+def _free_form(env, target):
+    _compile_line(env, target).contains("-ffree-form")
+    _compile_line(env, target).not_contains("-ffixed-form")
+
+def _fixed_form_with_preprocessor(env, target):
+    _fixed_form(env, target)
+    _compile_line(env, target).contains("-cpp")
+
+def _fixed_form_without_preprocessor(env, target):
+    _fixed_form(env, target)
+    _compile_line(env, target).not_contains("-cpp")
+
+def _free_form_with_preprocessor(env, target):
+    _free_form(env, target)
+    _compile_line(env, target).contains("-cpp")
+
+def _free_form_without_preprocessor(env, target):
+    _free_form(env, target)
+    _compile_line(env, target).not_contains("-cpp")
+
+# ----- scenarios -----
+
+# Scenario: a .F source compiles in fixed form with the preprocessor
+# Given a library with a .F source
+# When Bazel analyzes the library
+# Then the compile line carries -ffixed-form and not -ffree-form
+# And the compile line carries -cpp
+def _test_upper_f_compiles_in_fixed_form_with_preprocessor(name):
+    analysis_test(name = name, impl = _fixed_form_with_preprocessor, target = _lib("F"))
+
+# Scenario: a .F03 source compiles in free form with the preprocessor
+# Given a library with a .F03 source
+# When Bazel analyzes the library
+# Then the compile line carries -ffree-form and not -ffixed-form
+# And the compile line carries -cpp
+def _test_upper_f03_compiles_in_free_form_with_preprocessor(name):
+    analysis_test(name = name, impl = _free_form_with_preprocessor, target = _lib("F03"))
+
+# Scenario: a .F08 source compiles in free form with the preprocessor
+# Given a library with a .F08 source
+# When Bazel analyzes the library
+# Then the compile line carries -ffree-form and not -ffixed-form
+# And the compile line carries -cpp
+def _test_upper_f08_compiles_in_free_form_with_preprocessor(name):
+    analysis_test(name = name, impl = _free_form_with_preprocessor, target = _lib("F08"))
+
+# Scenario: a .F90 source compiles in free form with the preprocessor
+# Given a library with a .F90 source
+# When Bazel analyzes the library
+# Then the compile line carries -ffree-form and not -ffixed-form
+# And the compile line carries -cpp
+def _test_upper_f90_compiles_in_free_form_with_preprocessor(name):
+    analysis_test(name = name, impl = _free_form_with_preprocessor, target = _lib("F90"))
+
+# Scenario: a .F95 source compiles in free form with the preprocessor
+# Given a library with a .F95 source
+# When Bazel analyzes the library
+# Then the compile line carries -ffree-form and not -ffixed-form
+# And the compile line carries -cpp
+def _test_upper_f95_compiles_in_free_form_with_preprocessor(name):
+    analysis_test(name = name, impl = _free_form_with_preprocessor, target = _lib("F95"))
+
+# Scenario: a .f source compiles in fixed form without the preprocessor
+# Given a library with a .f source
+# When Bazel analyzes the library
+# Then the compile line carries -ffixed-form and not -ffree-form
+# And the compile line has no -cpp
+def _test_lower_f_compiles_in_fixed_form_without_preprocessor(name):
+    analysis_test(name = name, impl = _fixed_form_without_preprocessor, target = _lib("f"))
+
+# Scenario: a .f03 source compiles in free form without the preprocessor
+# Given a library with a .f03 source
+# When Bazel analyzes the library
+# Then the compile line carries -ffree-form and not -ffixed-form
+# And the compile line has no -cpp
+def _test_lower_f03_compiles_in_free_form_without_preprocessor(name):
+    analysis_test(name = name, impl = _free_form_without_preprocessor, target = _lib("f03"))
+
+# Scenario: a .f08 source compiles in free form without the preprocessor
+# Given a library with a .f08 source
+# When Bazel analyzes the library
+# Then the compile line carries -ffree-form and not -ffixed-form
+# And the compile line has no -cpp
+def _test_lower_f08_compiles_in_free_form_without_preprocessor(name):
+    analysis_test(name = name, impl = _free_form_without_preprocessor, target = _lib("f08"))
+
+# Scenario: a .f90 source compiles in free form without the preprocessor
+# Given a library with a .f90 source
+# When Bazel analyzes the library
+# Then the compile line carries -ffree-form and not -ffixed-form
+# And the compile line has no -cpp
+def _test_lower_f90_compiles_in_free_form_without_preprocessor(name):
+    analysis_test(name = name, impl = _free_form_without_preprocessor, target = _lib("f90"))
+
+# Scenario: a .f95 source compiles in free form without the preprocessor
+# Given a library with a .f95 source
+# When Bazel analyzes the library
+# Then the compile line carries -ffree-form and not -ffixed-form
+# And the compile line has no -cpp
+def _test_lower_f95_compiles_in_free_form_without_preprocessor(name):
+    analysis_test(name = name, impl = _free_form_without_preprocessor, target = _lib("f95"))
+
+# Scenario: every supported extension compiles
+# Given one library per supported extension
+# When Bazel builds every library
+# Then the compiler accepts the flags Bazel picked for each source
+def _test_every_extension_compiles(name):
+    build_test(
+        name = name,
+        targets = [_lib(extension) for extension in _EXTENSIONS],
+    )
 
 def source_forms_test_suite(name):
     """Test suite for source form and preprocessing selection.
@@ -58,56 +162,20 @@ def source_forms_test_suite(name):
     Args:
       name: name of the test suite.
     """
-    tests = []
-    libraries = []
-
-    for extension, (form, preprocessed) in _EXTENSIONS.items():
-        # upper/ and lower/ keep F90 and f90 apart on case-insensitive filesystems
-        case = "upper" if preprocessed else "lower"
-        label = "{}_{}".format(case, extension.lower())
-
-        # Scenario: the extension picks source form and preprocessing
-        # Given a source with this extension
-        # When it is compiled
-        # Then .f and .F are fixed form and the rest are free form
-        # And only uppercase extensions are preprocessed
-        write_file(
-            name = "src_" + label,
-            out = "{}/src.{}".format(case, extension),
-            # leading blanks make this valid in both fixed and free form
-            content = [
-                "      subroutine form_" + label,
-                "      end",
-                "",
-            ],
-        )
-
-        fortran_library(
-            name = "lib_" + label,
-            srcs = [":src_" + label],
-            tags = ["manual"],
-        )
-        libraries.append(":lib_" + label)
-
-        source_form_test(
-            name = label + "_source_form_test",
-            target_under_test = ":lib_" + label,
-            form = form,
-            preprocessed = preprocessed,
-        )
-        tests.append(":" + label + "_source_form_test")
-
-    # Scenario: every supported extension really compiles
-    # Given one library per extension
-    # When they are built
-    # Then the compiler accepts the flags chosen for each
-    build_test(
-        name = "all_extensions_build_test",
-        targets = libraries,
-    )
-    tests.append(":all_extensions_build_test")
-
-    native.test_suite(
+    _fixtures()
+    test_suite(
         name = name,
-        tests = tests,
+        tests = [
+            _test_upper_f_compiles_in_fixed_form_with_preprocessor,
+            _test_upper_f03_compiles_in_free_form_with_preprocessor,
+            _test_upper_f08_compiles_in_free_form_with_preprocessor,
+            _test_upper_f90_compiles_in_free_form_with_preprocessor,
+            _test_upper_f95_compiles_in_free_form_with_preprocessor,
+            _test_lower_f_compiles_in_fixed_form_without_preprocessor,
+            _test_lower_f03_compiles_in_free_form_without_preprocessor,
+            _test_lower_f08_compiles_in_free_form_without_preprocessor,
+            _test_lower_f90_compiles_in_free_form_without_preprocessor,
+            _test_lower_f95_compiles_in_free_form_without_preprocessor,
+            _test_every_extension_compiles,
+        ],
     )
