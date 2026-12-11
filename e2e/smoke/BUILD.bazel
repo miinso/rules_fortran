@@ -11,6 +11,11 @@ fortran_library(
     deps = [":arithmetic"],
 )
 
+# Scenario: a library uses the module of another library
+# Given a fortran_library whose module adds two integers
+# And a second fortran_library that calls that module
+# When a test here depends only on the second library
+# Then both libraries compile and the test gets 42 from the second library
 fortran_test(
     name = "calculator_test",
     srcs = ["calculator_test.f90"],

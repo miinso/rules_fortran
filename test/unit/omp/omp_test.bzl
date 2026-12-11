@@ -1,257 +1,196 @@
 """Unit tests for OpenMP compilation and linking."""
 
-load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
 load("@rules_cc//cc:cc_import.bzl", "cc_import")
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_testing//lib:analysis_test.bzl", "analysis_test", "test_suite")
+load("@rules_testing//lib:truth.bzl", "matching")
+load("@rules_testing//lib:util.bzl", "TestingAspectInfo", "util")
 load("//fortran:defs.bzl", "fortran_binary", "fortran_library", "fortran_test")
-load("//test/unit:common.bzl", "assert_argv_contains")
 
-# --- helpers ---
+# a flag no toolchain adds by itself (linux/macos toolchains already pass
+# -lpthread, which made a presence check vacuous there)
+_CC_LINKOPT = "-lrules_fortran_test_marker"
 
-def _get_compile_actions(env):
-    return [a for a in analysistest.target_actions(env) if a.mnemonic == "FortranCompile"]
+def _mnemonics(target):
+    return [action.mnemonic for action in target[TestingAspectInfo].actions]
 
-def _get_link_actions(env):
-    return [a for a in analysistest.target_actions(env) if "Link" in a.mnemonic]
+# ----- then-steps, shared between scenarios -----
 
-# --- test impls ---
+def _compile_line_has_fopenmp(env, target):
+    env.expect.that_target(target).action_named("FortranCompile").argv().contains("-fopenmp")
 
-def _fopenmp_compile_test_impl(ctx):
-    """copts = ['-fopenmp'] appears in compile action."""
-    env = analysistest.begin(ctx)
-    actions = _get_compile_actions(env)
-    asserts.true(env, len(actions) > 0, "expected FortranCompile action")
-    assert_argv_contains(env, actions[0], "-fopenmp")
-    return analysistest.end(env)
+def _link_line_has_fopenmp(env, target):
+    env.expect.that_target(target).action_named("FortranLink").argv().contains("-fopenmp")
 
-fopenmp_compile_test = analysistest.make(_fopenmp_compile_test_impl)
+def _compile_and_link_lines_have_fopenmp(env, target):
+    _compile_line_has_fopenmp(env, target)
+    _link_line_has_fopenmp(env, target)
 
-def _fopenmp_link_test_impl(ctx):
-    """linkopts = ['-fopenmp'] appears in link action."""
-    env = analysistest.begin(ctx)
-    actions = _get_link_actions(env)
-    asserts.true(env, len(actions) > 0, "expected link action")
-    assert_argv_contains(env, actions[0], "-fopenmp")
-    return analysistest.end(env)
+# ----- scenarios -----
 
-fopenmp_link_test = analysistest.make(_fopenmp_link_test_impl)
+# Scenario: -fopenmp in copts reaches the compile line
+# Given a binary with -fopenmp in copts
+# When Bazel analyzes the binary
+# Then the compile line carries -fopenmp
+def _test_fopenmp_copt_reaches_compile_line(name):
+    util.helper_target(
+        fortran_binary,
+        name = name + "_bin",
+        srcs = ["simple.f90"],
+        copts = ["-fopenmp"],
+    )
+    analysis_test(name = name, impl = _compile_line_has_fopenmp, target = name + "_bin")
 
-def _fopenmp_compile_and_link_test_impl(ctx):
-    """both compile and link actions get -fopenmp."""
-    env = analysistest.begin(ctx)
-    compile_actions = _get_compile_actions(env)
-    link_actions = _get_link_actions(env)
-    asserts.true(env, len(compile_actions) > 0, "expected FortranCompile action")
-    asserts.true(env, len(link_actions) > 0, "expected link action")
-    assert_argv_contains(env, compile_actions[0], "-fopenmp")
-    assert_argv_contains(env, link_actions[0], "-fopenmp")
-    return analysistest.end(env)
+# Scenario: -fopenmp in linkopts reaches the link line
+# Given a binary with -fopenmp in linkopts
+# When Bazel analyzes the binary
+# Then the link line carries -fopenmp
+def _test_fopenmp_linkopt_reaches_link_line(name):
+    util.helper_target(
+        fortran_binary,
+        name = name + "_bin",
+        srcs = ["simple.f90"],
+        linkopts = ["-fopenmp"],
+    )
+    analysis_test(name = name, impl = _link_line_has_fopenmp, target = name + "_bin")
 
-fopenmp_compile_and_link_test = analysistest.make(_fopenmp_compile_and_link_test_impl)
+# Scenario: -fopenmp in copts and linkopts reaches both lines
+# Given a binary with -fopenmp in copts and in linkopts
+# When Bazel analyzes the binary
+# Then the compile line carries -fopenmp
+# And the link line carries -fopenmp
+def _test_fopenmp_reaches_compile_and_link_lines(name):
+    util.helper_target(
+        fortran_binary,
+        name = name + "_bin",
+        srcs = ["simple.f90"],
+        copts = ["-fopenmp"],
+        linkopts = ["-fopenmp"],
+    )
+    analysis_test(name = name, impl = _compile_and_link_lines_have_fopenmp, target = name + "_bin")
 
-def _static_dep_in_link_inputs_test_impl(ctx):
-    """cc_library (static) dep appears in link inputs."""
-    env = analysistest.begin(ctx)
-    actions = _get_link_actions(env)
-    asserts.true(env, len(actions) > 0, "expected link action")
+# Scenario: a binary links the static library of a cc_library
+# Given a cc_library with a C source
+# And a binary with -fopenmp in copts that depends on the cc_library
+# When Bazel analyzes the binary
+# Then the link action takes the cc_library's static library as an input
+def _test_binary_links_static_cc_library(name):
+    util.helper_target(
+        cc_library,
+        name = name + "_static_omp",
+        srcs = ["helper.c"],
+    )
+    util.helper_target(
+        fortran_binary,
+        name = name + "_bin",
+        srcs = ["simple.f90"],
+        copts = ["-fopenmp"],
+        deps = [name + "_static_omp"],
+    )
+    analysis_test(name = name, impl = _test_binary_links_static_cc_library_impl, target = name + "_bin")
 
-    input_paths = [f.path for f in actions[0].inputs.to_list()]
-    has_static = False
-    for p in input_paths:
-        if p.endswith(".a") or p.endswith(".lib"):
-            if "static_omp" in p:
-                has_static = True
-                break
+def _test_binary_links_static_cc_library_impl(env, target):
+    env.expect.that_target(target).action_named("FortranLink").inputs().contains_predicate(matching.all(
+        matching.file_basename_contains("static_omp"),
+        matching.file_extension_in(["a", "lib"]),
+    ))
 
-    asserts.true(env, has_static, "expected static lib in link inputs: " + str(input_paths))
-    return analysistest.end(env)
+# Scenario: a binary links the shared library of a cc_import
+# Given a cc_import with a shared library
+# And a binary with -fopenmp in copts that depends on the cc_import
+# When Bazel analyzes the binary
+# Then the link action takes the shared library as an input
+def _test_binary_links_shared_cc_import(name):
+    util.helper_target(
+        cc_import,
+        name = name + "_shared_omp",
+        shared_library = "fake_omp.so",
+    )
+    util.helper_target(
+        fortran_binary,
+        name = name + "_bin",
+        srcs = ["simple.f90"],
+        copts = ["-fopenmp"],
+        deps = [name + "_shared_omp"],
+    )
+    analysis_test(name = name, impl = _test_binary_links_shared_cc_import_impl, target = name + "_bin")
 
-static_dep_in_link_inputs_test = analysistest.make(_static_dep_in_link_inputs_test_impl)
+def _test_binary_links_shared_cc_import_impl(env, target):
+    env.expect.that_target(target).action_named("FortranLink").inputs().contains_predicate(matching.all(
+        matching.file_basename_contains("fake_omp"),
+        matching.file_extension_in(["so", "dll", "dylib"]),
+    ))
 
-def _dynamic_dep_in_link_inputs_test_impl(ctx):
-    """cc_import (shared) dep appears in link inputs."""
-    env = analysistest.begin(ctx)
-    actions = _get_link_actions(env)
-    asserts.true(env, len(actions) > 0, "expected link action")
+# Scenario: a cc_library's linkopt reaches the binary that depends on it
+# Given a cc_library with a linkopt
+# When a binary depends on the cc_library
+# Then the link line carries the linkopt
+def _test_cc_library_linkopt_reaches_binary(name):
+    util.helper_target(
+        cc_library,
+        name = name + "_cc",
+        srcs = ["helper.c"],
+        linkopts = [_CC_LINKOPT],
+    )
+    util.helper_target(
+        fortran_binary,
+        name = name + "_bin",
+        srcs = ["simple.f90"],
+        deps = [name + "_cc"],
+    )
+    analysis_test(name = name, impl = _test_cc_library_linkopt_reaches_binary_impl, target = name + "_bin")
 
-    input_paths = [f.path for f in actions[0].inputs.to_list()]
-    has_dynamic = False
-    for p in input_paths:
-        if "fake_omp" in p and (p.endswith(".so") or p.endswith(".dll") or p.endswith(".dylib")):
-            has_dynamic = True
-            break
+def _test_cc_library_linkopt_reaches_binary_impl(env, target):
+    env.expect.that_target(target).action_named("FortranLink").argv().contains(_CC_LINKOPT)
 
-    asserts.true(env, has_dynamic, "expected shared lib in link inputs: " + str(input_paths))
-    return analysistest.end(env)
+# Scenario: a library with -fopenmp has no link action
+# Given a library with -fopenmp in copts
+# When Bazel analyzes the library
+# Then the library has no link action
+def _test_library_has_no_link_action(name):
+    util.helper_target(
+        fortran_library,
+        name = name + "_lib",
+        srcs = ["simple.f90"],
+        copts = ["-fopenmp"],
+    )
+    analysis_test(name = name, impl = _test_library_has_no_link_action_impl, target = name + "_lib")
 
-dynamic_dep_in_link_inputs_test = analysistest.make(_dynamic_dep_in_link_inputs_test_impl)
+def _test_library_has_no_link_action_impl(env, target):
+    env.expect.that_collection(
+        _mnemonics(target),
+        expr = "action mnemonics",
+    ).not_contains_predicate(matching.contains("Link"))
 
-def _cc_linkopts_propagate_test_impl(ctx):
-    """cc_library linkopts (-lpthread) propagate to link action."""
-    env = analysistest.begin(ctx)
-    actions = _get_link_actions(env)
-    asserts.true(env, len(actions) > 0, "expected link action")
-    assert_argv_contains(env, actions[0], "-lpthread")
-    return analysistest.end(env)
+# Scenario: a fortran_test links under its own mnemonic
+# Given a test with -fopenmp in copts and in linkopts
+# When Bazel analyzes the test
+# Then the test has a FortranLinkTest action
+def _test_fortran_test_links_under_own_mnemonic(name):
+    util.helper_target(
+        fortran_test,
+        name = name + "_subject",
+        srcs = ["simple.f90"],
+        copts = ["-fopenmp"],
+        linkopts = ["-fopenmp"],
+    )
+    analysis_test(name = name, impl = _test_fortran_test_links_under_own_mnemonic_impl, target = name + "_subject")
 
-cc_linkopts_propagate_test = analysistest.make(_cc_linkopts_propagate_test_impl)
-
-def _library_no_link_test_impl(ctx):
-    """fortran_library with -fopenmp has no link action."""
-    env = analysistest.begin(ctx)
-    actions = _get_link_actions(env)
-    asserts.equals(env, 0, len(actions), "fortran_library should not have link actions")
-    return analysistest.end(env)
-
-library_no_link_test = analysistest.make(_library_no_link_test_impl)
-
-def _test_link_mnemonic_test_impl(ctx):
-    """fortran_test produces FortranLinkTest mnemonic."""
-    env = analysistest.begin(ctx)
-    actions = analysistest.target_actions(env)
-    mnemonics = [a.mnemonic for a in actions]
-    asserts.true(env, "FortranLinkTest" in mnemonics, "expected FortranLinkTest mnemonic, got: " + str(mnemonics))
-    return analysistest.end(env)
-
-test_link_mnemonic_test = analysistest.make(_test_link_mnemonic_test_impl)
-
-# --- suite ---
+def _test_fortran_test_links_under_own_mnemonic_impl(env, target):
+    env.expect.that_collection(_mnemonics(target), expr = "action mnemonics").contains("FortranLinkTest")
 
 def omp_test_suite(name):
     """Test suite for OpenMP analysis tests."""
-
-    # cc deps
-    cc_library(
-        name = "static_omp",
-        srcs = ["helper.c"],
-        tags = ["manual"],
-    )
-
-    cc_library(
-        name = "cc_with_linkopts",
-        srcs = ["helper.c"],
-        linkopts = ["-lpthread"],
-        tags = ["manual"],
-    )
-
-    cc_import(
-        name = "shared_omp",
-        shared_library = "fake_omp.so",
-        tags = ["manual"],
-    )
-
-    # targets under test
-    fortran_binary(
-        name = "bin_fopenmp_compile",
-        srcs = ["simple.f90"],
-        copts = ["-fopenmp"],
-        tags = ["manual"],
-    )
-
-    fortran_binary(
-        name = "bin_fopenmp_link",
-        srcs = ["simple.f90"],
-        linkopts = ["-fopenmp"],
-        tags = ["manual"],
-    )
-
-    fortran_binary(
-        name = "bin_fopenmp_both",
-        srcs = ["simple.f90"],
-        copts = ["-fopenmp"],
-        linkopts = ["-fopenmp"],
-        tags = ["manual"],
-    )
-
-    fortran_binary(
-        name = "bin_static_dep",
-        srcs = ["simple.f90"],
-        copts = ["-fopenmp"],
-        deps = [":static_omp"],
-        tags = ["manual"],
-    )
-
-    fortran_binary(
-        name = "bin_dynamic_dep",
-        srcs = ["simple.f90"],
-        copts = ["-fopenmp"],
-        deps = [":shared_omp"],
-        tags = ["manual"],
-    )
-
-    fortran_binary(
-        name = "bin_cc_linkopts",
-        srcs = ["simple.f90"],
-        deps = [":cc_with_linkopts"],
-        tags = ["manual"],
-    )
-
-    fortran_library(
-        name = "lib_fopenmp",
-        srcs = ["simple.f90"],
-        copts = ["-fopenmp"],
-        tags = ["manual"],
-    )
-
-    fortran_test(
-        name = "test_fopenmp",
-        srcs = ["simple.f90"],
-        copts = ["-fopenmp"],
-        linkopts = ["-fopenmp"],
-        tags = ["manual"],
-    )
-
-    # analysis tests
-    fopenmp_compile_test(
-        name = "fopenmp_compile_test",
-        target_under_test = ":bin_fopenmp_compile",
-    )
-
-    fopenmp_link_test(
-        name = "fopenmp_link_test",
-        target_under_test = ":bin_fopenmp_link",
-    )
-
-    fopenmp_compile_and_link_test(
-        name = "fopenmp_compile_and_link_test",
-        target_under_test = ":bin_fopenmp_both",
-    )
-
-    static_dep_in_link_inputs_test(
-        name = "static_dep_in_link_inputs_test",
-        target_under_test = ":bin_static_dep",
-    )
-
-    dynamic_dep_in_link_inputs_test(
-        name = "dynamic_dep_in_link_inputs_test",
-        target_under_test = ":bin_dynamic_dep",
-    )
-
-    cc_linkopts_propagate_test(
-        name = "cc_linkopts_propagate_test",
-        target_under_test = ":bin_cc_linkopts",
-    )
-
-    library_no_link_test(
-        name = "library_no_link_test",
-        target_under_test = ":lib_fopenmp",
-    )
-
-    test_link_mnemonic_test(
-        name = "test_link_mnemonic_test",
-        target_under_test = ":test_fopenmp",
-    )
-
-    native.test_suite(
+    test_suite(
         name = name,
         tests = [
-            ":fopenmp_compile_test",
-            ":fopenmp_link_test",
-            ":fopenmp_compile_and_link_test",
-            ":static_dep_in_link_inputs_test",
-            ":dynamic_dep_in_link_inputs_test",
-            ":cc_linkopts_propagate_test",
-            ":library_no_link_test",
-            ":test_link_mnemonic_test",
+            _test_fopenmp_copt_reaches_compile_line,
+            _test_fopenmp_linkopt_reaches_link_line,
+            _test_fopenmp_reaches_compile_and_link_lines,
+            _test_binary_links_static_cc_library,
+            _test_binary_links_shared_cc_import,
+            _test_cc_library_linkopt_reaches_binary,
+            _test_library_has_no_link_action,
+            _test_fortran_test_links_under_own_mnemonic,
         ],
     )

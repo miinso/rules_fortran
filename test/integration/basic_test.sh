@@ -1,5 +1,14 @@
 #!/usr/bin/env bash
 
+# Scenario: a fresh workspace builds a library chain and passes its test
+# Given a workspace whose MODULE.bazel depends on rules_fortran
+# And a fortran_library whose module adds two integers
+# And a second fortran_library that calls that module
+# And a fortran_test that depends only on the second library
+# When Bazel builds and then tests every target of the workspace
+# Then the build succeeds
+# And the test gets 42 from the second library and passes
+
 set -euo pipefail
 
 cat > arithmetic.f90 << 'EOF'

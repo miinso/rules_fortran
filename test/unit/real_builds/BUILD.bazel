@@ -6,7 +6,7 @@ load("//fortran:defs.bzl", "fortran_test")
 # Scenario: defines reach the preprocessor
 # Given a source with an uppercase extension
 # And a define that selects the passing branch
-# When the test is built and run
+# When Bazel builds and runs the test
 # Then it exits 0
 fortran_test(
     name = "defines_reach_preprocessor_test",
@@ -16,7 +16,7 @@ fortran_test(
 
 # Scenario: a generated source compiles
 # Given a source written by another rule
-# When it is listed in srcs
+# When srcs lists it
 # Then it compiles and runs like a checked-in file
 write_file(
     name = "generated_src",

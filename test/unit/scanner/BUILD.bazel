@@ -6,13 +6,13 @@ load("@bazel_skylib//rules:build_test.bzl", "build_test")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//fortran:defs.bzl", "fortran_library", "fortran_test")
 
-# Scenario: statements continued over several lines
+# Scenario: statements continued over more than one line
 # Given use, module and submodule statements split with free-form & and fixed-form column 6
 # And a fixed-form `MODULE SUBROUTINE` whose name is on the next line, in two files
 # And a fixed-form continuation marked with # in column 6
 # And keywords split over two lines, or glued to the name by the join
-# When the library is built
-# Then each statement is read whole, in any srcs order
+# When Bazel builds the library
+# Then the scanner reads each statement whole, in any srcs order
 fortran_library(
     name = "continuation",
     srcs = [
@@ -41,8 +41,8 @@ build_test(
 
 # Scenario: ; and ! inside character strings
 # Given strings that hold `; use sa` and `; module sc !`, also over a continued string
-# When the library is built
-# Then no use or module is read out of a string
+# When Bazel builds the library
+# Then the scanner reads no use or module out of a string
 fortran_library(
     name = "strings",
     srcs = [
@@ -60,7 +60,7 @@ build_test(
 
 # Scenario: an OpenMP conditional line
 # Given `!$ use oa` and copts = ["-fopenmp"]
-# When the library is built
+# When Bazel builds the library
 # Then the use counts, because -fopenmp makes it code
 fortran_library(
     name = "omp_sentinel",
@@ -80,7 +80,7 @@ build_test(
 # Scenario: fixed-form D lines
 # Given a D line holding `; MODULE DZ`, and DZ defined in another file
 # And a D line holding a USE, built with -fd-lines-as-code
-# When both libraries are built
+# When Bazel builds both libraries
 # Then D lines are comments by default and code with -fd-lines-as-code
 fortran_library(
     name = "dlines_comment",
@@ -111,8 +111,8 @@ build_test(
 
 # Scenario: modules and uses inside INCLUDE files
 # Given a module defined only in an included file, and a use only in an included file
-# When the library is built with those files in hdrs
-# Then the included files are read as part of the including source
+# When Bazel builds the library with those files in hdrs
+# Then the scanner reads the included files as part of the including source
 fortran_library(
     name = "fortran_include",
     srcs = [
@@ -134,7 +134,7 @@ build_test(
 
 # Scenario: two sources include the same module file
 # Given shared.inc defining module shk, included by two sources of one target
-# When the library is built
+# When Bazel builds the library
 # Then it is one definition, not a module defined twice
 fortran_library(
     name = "shared_include",
@@ -154,8 +154,8 @@ build_test(
 
 # Scenario: modules inside #include files
 # Given a module defined only in a #include'd file, and a fragment with another extension
-# When the library is built with those files in hdrs
-# Then the included files are read and any extension is accepted in hdrs
+# When Bazel builds the library with those files in hdrs
+# Then the scanner reads the included files, and hdrs accepts any extension
 fortran_library(
     name = "cpp_include",
     srcs = [
@@ -186,13 +186,13 @@ build_test(
 
 # Scenario: a file that includes itself behind an #if guard
 # Given a template that #includes itself six times, each under a macro its guard checks
-# When the library is built
+# When Bazel builds the library
 # Then the scanner reads the file once per source, and does not follow it without end
 fortran_library(
     name = "self_include",
     srcs = [
-        "selfinc/m.F90",
         "selfinc/k.f90",
+        "selfinc/m.F90",
     ],
     hdrs = ["selfinc/tmpl.h90"],
     tags = ["manual"],
@@ -206,8 +206,8 @@ build_test(
 
 # Scenario: a byte-order mark and non-breaking spaces
 # Given a source starting with a UTF-8 BOM, and a use indented with non-breaking spaces
-# When the libraries are built
-# Then both statements are read
+# When Bazel builds the libraries
+# Then the scanner reads both statements
 fortran_library(
     name = "bom",
     srcs = [
@@ -237,7 +237,7 @@ build_test(
 # Scenario: fixed-form columns past 72
 # Given a card deck with sequence numbers in columns 73-80
 # And a tab-format line whose text runs past column 72
-# When the library is built
+# When Bazel builds the library
 # Then nothing past column 72 is read, counting a leading tab as columns 1-6
 fortran_library(
     name = "col73",
@@ -257,8 +257,8 @@ build_test(
 
 # Scenario: statement labels
 # Given `10 use la` in free form, a label field in fixed form and a 0 in column 6
-# When the library is built
-# Then the labelled statements are read
+# When Bazel builds the library
+# Then the scanner reads the labelled statements
 fortran_library(
     name = "labels",
     srcs = [
@@ -278,8 +278,8 @@ build_test(
 
 # Scenario: unusual but valid names
 # Given a module named procedure, a continued MODULE PROCEDURE list, and a module named dol$a
-# When the libraries are built
-# Then each module is found and nothing else is taken for one
+# When Bazel builds the libraries
+# Then the scanner finds each module and takes nothing else for one
 fortran_library(
     name = "named_procedure",
     srcs = [
@@ -309,8 +309,8 @@ build_test(
 
 # Scenario: long lines and short statements
 # Given a use past column 4100, and lines like `i = 1;; j = 2`
-# When the libraries are built
-# Then the use is read and the short statements do no harm
+# When Bazel builds the libraries
+# Then the scanner reads the use, and the short statements do no harm
 fortran_library(
     name = "long_line",
     srcs = [
@@ -339,8 +339,8 @@ build_test(
 
 # Scenario: statements that start with `use` but are not USE
 # Given a variable named use, a construct named use, and fixed-form `USE FUL(1) = 2`
-# When the library is built
-# Then none of them is read as a use
+# When Bazel builds the library
+# Then the scanner reads none of them as a use
 fortran_library(
     name = "use_shaped",
     srcs = [
@@ -360,8 +360,8 @@ build_test(
 
 # Scenario: preprocessor lines
 # Given a line split with a backslash, a #warning holding `; use`, and a multi-line #define
-# When the library is built
-# Then the split line is joined and directive lines are not read as code
+# When Bazel builds the library
+# Then the scanner joins the split line and reads no directive line as code
 fortran_library(
     name = "splice",
     srcs = [
@@ -392,7 +392,7 @@ build_test(
 
 # Scenario: fixed-form comment and continuation columns
 # Given a `%LIST; USE PC` line, and a continuation marked with ! in column 6
-# When the libraries are built
+# When Bazel builds the libraries
 # Then the % line is a comment and the ! line continues the statement
 fortran_library(
     name = "percent",
@@ -423,7 +423,7 @@ build_test(
 
 # Scenario: quotes and blanks in source paths
 # Given a source named it's.f90, and sources in a directory with a blank
-# When the libraries are built
+# When Bazel builds the libraries
 # Then the order file and the param files keep each path whole
 fortran_library(
     name = "quoted_paths",
@@ -453,7 +453,7 @@ build_test(
 
 # Scenario: -Werror in copts
 # Given libraries with and without modules, built with copts = ["-Werror"]
-# When they are built
+# When Bazel builds them
 # Then the module pass has nothing to warn about
 fortran_library(
     name = "werror_modules",
@@ -486,7 +486,7 @@ build_test(
 # Scenario: a form switch in copts
 # Given a .f90 module with a line past column 72, and copts = ["-ffixed-form"]
 # When a program using the module runs
-# Then the exported module matches the object: the .f90 was read in free form both times
+# Then the exported module matches the object: both passes read the .f90 in free form
 fortran_library(
     name = "form_switch",
     srcs = [
