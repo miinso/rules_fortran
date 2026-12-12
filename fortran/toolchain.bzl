@@ -5,7 +5,6 @@ load("@rules_cc//cc:action_names.bzl", "ACTION_NAMES")
 load("@rules_cc//cc/common:cc_common.bzl", "cc_common")
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
 load("//fortran/private:macos.bzl", "macos_min_os_flags")
-load("//fortran/private:msvc.bzl", "MSVC_RUNTIMES", "msvc_runtime")
 load("//fortran/private:providers.bzl", "FortranToolchainInfo")
 
 def _make_runtime_ccinfo(ctx, cc_toolchain, feature_configuration, runtime_libs):
@@ -66,19 +65,6 @@ def _make_runtime_ccinfo(ctx, cc_toolchain, feature_configuration, runtime_libs)
         linking_context = linking_context,
     )
 
-def _cc_compile_argv(cc_toolchain, feature_configuration):
-    """the flags the cc toolchain gives a c compile, before any target's copts."""
-    variables = cc_common.create_compile_variables(
-        feature_configuration = feature_configuration,
-        cc_toolchain = cc_toolchain,
-        user_compile_flags = [],
-    )
-    return cc_common.get_memory_inefficient_command_line(
-        feature_configuration = feature_configuration,
-        action_name = ACTION_NAMES.c_compile,
-        variables = variables,
-    )
-
 def _cc_macos_min_os_flags(ctx, cc_toolchain, feature_configuration):
     """the cc toolchain's own minimum macos version, so fortran objects match cc ones.
 
@@ -89,35 +75,17 @@ def _cc_macos_min_os_flags(ctx, cc_toolchain, feature_configuration):
         return []
     if not ctx.target_platform_has_constraint(ctx.attr._macos_constraint[platform_common.ConstraintValueInfo]):
         return []
-    return macos_min_os_flags(_cc_compile_argv(cc_toolchain, feature_configuration))
-
-# cl and clang-cl; a gcc-style line has -MD too, and there it writes a dependency file
-_MSVC_STYLE_COMPILERS = ("msvc-cl", "clang-cl")
-
-def _cc_msvc_runtime(ctx, cc_toolchain, feature_configuration):
-    """the cc toolchain's own c runtime on windows, so fortran objects match cc ones.
-
-    it follows the static_link_msvcrt feature and -c dbg. returns (flags, libraries):
-    -fms-runtime-lib= for flang plus the fortran runtime built against that c
-    runtime. without a library for the cc toolchain's runtime it returns the static
-    library and no flag, which is what flang does by itself.
-    """
-    libraries = {}
-    for target, name in ctx.attr.msvc_runtime_libraries.items():
-        if name not in MSVC_RUNTIMES:
-            fail("msvc_runtime_libraries: {} is not one of {}".format(repr(name), MSVC_RUNTIMES))
-        libraries[name] = libraries.get(name, []) + target[DefaultInfo].files.to_list()
-    if not libraries:
-        return [], []
-    if not ctx.target_platform_has_constraint(ctx.attr._windows_constraint[platform_common.ConstraintValueInfo]):
-        return [], []
-
-    runtime = None
-    if cc_toolchain.compiler in _MSVC_STYLE_COMPILERS:
-        runtime = msvc_runtime(_cc_compile_argv(cc_toolchain, feature_configuration))
-    if runtime and libraries.get(runtime):
-        return ["-fms-runtime-lib=" + runtime], libraries[runtime]
-    return [], libraries.get("static", [])
+    variables = cc_common.create_compile_variables(
+        feature_configuration = feature_configuration,
+        cc_toolchain = cc_toolchain,
+        user_compile_flags = [],
+    )
+    argv = cc_common.get_memory_inefficient_command_line(
+        feature_configuration = feature_configuration,
+        action_name = ACTION_NAMES.c_compile,
+        variables = variables,
+    )
+    return macos_min_os_flags(argv)
 
 def _fortran_toolchain_impl(ctx):
     # Collect runtime library files from dependencies
@@ -133,10 +101,6 @@ def _fortran_toolchain_impl(ctx):
         requested_features = ctx.features,
         unsupported_features = ctx.disabled_features,
     )
-
-    # windows: the fortran runtime comes in one build per c runtime
-    msvc_flags, msvc_libs = _cc_msvc_runtime(ctx, cc_toolchain, feature_configuration)
-    runtime_lib_files = msvc_libs + runtime_lib_files
 
     # Create CcInfo for runtime libraries (kind of similar to rules_rust stdlib_linkflags)
     runtime_ccinfo = _make_runtime_ccinfo(
@@ -159,8 +123,8 @@ def _fortran_toolchain_impl(ctx):
         compiler = ctx.file.compiler,
         linker = ctx.file.linker,
         archiver = ctx.file.archiver,
-        compiler_flags = min_os + msvc_flags + mode_flags + ctx.attr.compiler_flags,
-        linker_flags = min_os + msvc_flags + ctx.attr.linker_flags,
+        compiler_flags = min_os + mode_flags + ctx.attr.compiler_flags,
+        linker_flags = min_os + ctx.attr.linker_flags,
         preprocessor_flag = ctx.attr.preprocessor_flag,
         preprocessor_flags = ctx.attr.preprocessor_flags,
         module_flag_format = ctx.attr.module_flag_format,
@@ -248,14 +212,6 @@ fortran_toolchain = rule(
             doc = "Format string for the flag that sets the module output directory. Use {} as placeholder for the path. " +
                   "The compiler must have such a flag: each source writes its .mod files into its own directory.",
         ),
-        "msvc_runtime_libraries": attr.label_keyed_string_dict(
-            allow_files = True,
-            doc = "On Windows targets, the Fortran runtime library for each MSVC C runtime: label -> " +
-                  "'static' (/MT), 'dll' (/MD), 'static_dbg' (/MTd) or 'dll_dbg' (/MDd). " +
-                  "The toolchain reads which C runtime the cc toolchain compiles against, links the library " +
-                  "listed for it and passes -fms-runtime-lib= to the compiler and the linker, so Fortran and " +
-                  "C++ objects agree. Left empty, Fortran keeps the compiler's own default.",
-        ),
         "opt_compiler_flags": attr.string_list(
             default = ["-O2"],
             doc = "Compiler flags added in the opt compilation mode (-c opt), ahead of compiler_flags.",
@@ -281,9 +237,6 @@ fortran_toolchain = rule(
         ),
         "_macos_constraint": attr.label(
             default = Label("@platforms//os:macos"),
-        ),
-        "_windows_constraint": attr.label(
-            default = Label("@platforms//os:windows"),
         ),
     },
     toolchains = ["@bazel_tools//tools/cpp:toolchain_type"],

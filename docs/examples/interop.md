@@ -174,7 +174,7 @@ MSVC builds each object for one C runtime, and the linker refuses to mix them:
 error LNK2038: mismatch detected for 'RuntimeLibrary': value 'MT_StaticRelease' doesn't match value 'MD_DynamicRelease'
 ```
 
-The Flang toolchain reads the C runtime from the C++ toolchain and uses the same one for Fortran, so C++ and Fortran objects agree.
+The Flang toolchain follows the switch of the C++ toolchain, the `static_link_msvcrt` feature and the compilation mode, so C++ and Fortran objects agree.
 
 | Build | C++ compiles with | Fortran runtime linked |
 |-------|-------------------|------------------------|

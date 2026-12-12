@@ -44,7 +44,6 @@ bzl_library(
     srcs = ["toolchain.bzl"],
     deps = [
         "//fortran/private:macos",
-        "//fortran/private:msvc",
         "//fortran/private:providers",
         "@rules_cc//cc/common:cc_common",  # for stardoc
         "@rules_cc//cc/common:cc_info",  # for stardoc

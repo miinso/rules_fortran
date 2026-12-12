@@ -85,6 +85,5 @@ A `toolchain` with no `exec_compatible_with` and no `target_compatible_with` mat
 | `linker_flags` | `[]` | flags for every link |
 | `runtime_libraries` | `[]` | runtime archives to link, for a compiler whose driver does not add them |
 | `macos_minimum_os_from_cc` | `True` | on macOS, pass the C toolchain's `-mmacosx-version-min=`; turn off for a compiler without that flag |
-| `msvc_runtime_libraries` | `{}` | on Windows, the Fortran runtime library for each MSVC C runtime; see [Interop](../examples/interop#c-runtime-on-windows) |
 
 The defaults fit gfortran and Flang.
