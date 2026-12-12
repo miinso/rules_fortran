@@ -21,7 +21,7 @@ cd "$TEST_TMPDIR" || exit 1
 
 failures=0
 fail() { echo "FAIL: $*" >&2; failures=$((failures + 1)); }
-text() { tr -d '\015' < "$1"; }  # the scanner writes crlf on windows
+text() { cat "$1"; }  # as written: the scanner ends lines the same way on every platform
 
 # writes a params file for the sources (and `file`/`include`/`option` lines) given
 params() {
@@ -139,6 +139,24 @@ esac
 params . "${odd[@]}"
 "$scanner" params || fail "odd: scanner failed"
 [ "$(text order)" = "$expected" ] || fail "odd: order was $(text order)"
+
+# Scenario: the same bytes on every platform
+# Given three sources, one with windows line ends
+# When the scanner runs with a dump
+# Then the order file, the dump and the placeholder hold no carriage return
+# And together they have the checksum that every platform gets
+mkdir -p bytes
+printf 'module b1\r\n  use b2\r\nend module\r\n' > bytes/a.f90
+printf 'module b2\nend module\n' > bytes/b.f90
+printf 'module b3\n  use b1\nend module\n' > bytes/c.f90
+params bytes "src bytes/c.f90" "src bytes/a.f90" "src bytes/b.f90" "dump bytes/dump"
+"$scanner" bytes/params || fail "bytes: scanner failed"
+for f in bytes/order bytes/dump bytes/empty.f90; do
+  [ "$(tr -cd '\015' < "$f" | wc -c | tr -d ' ')" = 0 ] || fail "bytes: $f holds a carriage return"
+done
+[ "$(cat bytes/order)" = "$(printf '%s\n' '"bytes/b.f90"' '"bytes/a.f90"' '"bytes/c.f90"')" ] || fail "bytes: order was $(cat bytes/order)"
+sum=$(cat bytes/order bytes/dump bytes/empty.f90 | cksum | tr -s ' \t' ' ')
+[ "$sum" = "2428348865 281" ] || fail "bytes: checksum was $sum"
 
 if ((failures > 0)); then
   echo "$failures failure(s)" >&2
