@@ -1,0 +1,5 @@
+EXPORTS
+    dll_unit_is_open
+    dll_open_unit
+    dll_argument_count
+    dll_print
