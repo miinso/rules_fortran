@@ -65,9 +65,9 @@ def _test_use_under_another_compilers_macro(name):
 
 # Scenario: a use under the macro of the compiler in use
 # Given a source that uses kinds_gnu under #ifdef __GFORTRAN__ and kinds_other otherwise
-# And the source is listed first
+# And the library lists that source first
 # When Bazel builds the library
-# Then the module that this compiler reads is built before the source
+# Then Bazel builds the module that this compiler reads before the source
 def _test_use_under_this_compilers_macro(name):
     _builds(
         name,
@@ -80,9 +80,9 @@ def _test_use_under_this_compilers_macro(name):
 
 # Scenario: a module named through a macro
 # Given a source with `use BACKEND`, and the library defines BACKEND=backend_fast
-# And the source is listed before the one that defines backend_fast
+# And the library lists that source before the one that defines backend_fast
 # When Bazel builds the library
-# Then backend_fast is built before the source
+# Then Bazel builds backend_fast before the source
 def _test_use_of_a_macro_name(name):
     _builds(
         name,
@@ -149,7 +149,7 @@ def _test_macro_of_a_compiler_option(name):
 # And a second definition of module io_mod under #ifndef WITH_IO
 # And the library defines WITH_IO
 # When Bazel builds the library
-# Then io_mod is built before the source, with no duplicate module
+# Then Bazel builds io_mod before the source, with no duplicate module
 def _test_fixed_form_condition(name):
     _builds(
         name,
@@ -163,9 +163,9 @@ def _test_fixed_form_condition(name):
 
 # Scenario: a Fortran include line in a preprocessed source
 # Given a source that includes body.inc with a Fortran include line, and body.inc uses module base
-# And the source is listed before the one that defines base
+# And the library lists that source before the one that defines base
 # When Bazel builds the library
-# Then base is built before the source
+# Then Bazel builds base before the source
 def _test_fortran_include_in_preprocessed_source(name):
     _builds(
         name,
@@ -241,7 +241,7 @@ def _test_one_probe_for_preprocessed_sources_impl(env, target):
     env.expect.that_collection(_mnemonics(target), expr = "macro actions").contains_exactly([_NAMES, _PROBE])
     env.expect.that_target(target).action_named(_PROBE).argv().contains_at_least(["-E", "-DUSE_A", "-fopenmp"])
 
-# Scenario: no source is preprocessed
+# Scenario: a library with no preprocessed source
 # Given a library of two .f90 sources
 # When Bazel analyzes the library
 # Then the library has no action that asks the compiler about macros
