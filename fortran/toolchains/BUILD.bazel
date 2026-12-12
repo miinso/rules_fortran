@@ -163,7 +163,8 @@ config_setting(
     values = {"compilation_mode": "dbg"},
 )
 
-# specializes the two above, so a select can list all three
+# static and debug at once. it has the most conditions, so bazel picks it over
+# either setting above when all three match
 config_setting(
     name = "msvc_static_debug_crt",
     values = {
