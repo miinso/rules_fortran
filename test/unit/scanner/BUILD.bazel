@@ -552,7 +552,7 @@ fortran_test(
 
 # Scenario: the scanner on small cases
 # Given the scanner as a program of its own
-# When a script drives it: errors, limits, the order file, the bytes
+# When a script drives it: errors, limits, the order file, the bytes, conditions
 # Then each case passes
 [
     sh_test(
