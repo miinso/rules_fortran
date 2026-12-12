@@ -90,3 +90,84 @@ cc_test(
         ":sum_dll",
     ],
 )
+
+# the three scenarios below pin a limit of flang on windows: the fortran runtime
+# is a static library, so a dll and its caller each hold a copy with its own
+# state. each test passes while the limit holds
+_WINDOWS_ONLY = ["@platforms//os:windows"]
+
+fortran_library(
+    name = "dll_side",
+    srcs = ["dll_side.f90"],
+    target_compatible_with = _WINDOWS_ONLY,
+)
+
+cc_binary(
+    name = "dll_side.dll",
+    # no source of its own: the exports pull the fortran objects in
+    linkopts = ["/IGNORE:4001"],
+    linkshared = True,
+    target_compatible_with = _WINDOWS_ONLY,
+    win_def_file = "dll_side.def",
+    deps = [":dll_side"],
+)
+
+filegroup(
+    name = "dll_side_import_lib",
+    srcs = [":dll_side.dll"],
+    output_group = "interface_library",
+    target_compatible_with = _WINDOWS_ONLY,
+)
+
+cc_import(
+    name = "dll_side_dll",
+    interface_library = ":dll_side_import_lib",
+    shared_library = ":dll_side.dll",
+    target_compatible_with = _WINDOWS_ONLY,
+)
+
+# Scenario: known limit, a dll and the program do not see each other's units
+# Given a fortran program that opens unit 10
+# And a dll with fortran inside that opens unit 11
+# When each side asks whether the other's unit is open
+# Then both say no
+fortran_test(
+    name = "dll_unit_limit_test",
+    srcs = ["dll_unit_limit.f90"],
+    target_compatible_with = _WINDOWS_ONLY,
+    deps = [":dll_side_dll"],
+)
+
+# Scenario: known limit, a dll does not see the command line
+# Given a fortran program started with one argument
+# And a dll with fortran inside
+# When the program asks the dll for the argument count
+# Then the dll counts none
+fortran_test(
+    name = "dll_argument_limit_test",
+    srcs = ["dll_argument_limit.f90"],
+    args = ["one"],
+    target_compatible_with = _WINDOWS_ONLY,
+    deps = [":dll_side_dll"],
+)
+
+# Scenario: known limit, a flush in the program leaves the dll's output behind
+# Given standard output sent to a file
+# And a line printed by the program, one by the dll, and one more by the program
+# When the program flushes standard output
+# Then the file holds the program's two lines and not the dll's
+fortran_library(
+    name = "program_side",
+    srcs = ["program_side.f90"],
+    target_compatible_with = _WINDOWS_ONLY,
+)
+
+cc_test(
+    name = "dll_output_limit_test",
+    srcs = ["dll_output_limit.cc"],
+    target_compatible_with = _WINDOWS_ONLY,
+    deps = [
+        ":dll_side_dll",
+        ":program_side",
+    ],
+)

@@ -187,4 +187,10 @@ Set the feature for the whole build, in `.bazelrc` or on the command line. `feat
 
 All four are static libraries: "dynamic" names the C runtime they call, not the library itself. Flang has no Fortran runtime DLL on Windows, so each executable and each DLL with Fortran code holds its own copy of the Fortran runtime.
 
+The copies share no state, with either C runtime:
+
+- A unit opened on one side is not open on the other. `write(10, *)` in a DLL goes to `fort.10`, not to the file the program opened as unit 10.
+- Each side buffers standard output on its own. When output goes to a file or a pipe, lines of the DLL and of the program can come out of order.
+- `command_argument_count()` returns 0 in a DLL. Only the program's copy gets the command line.
+
 The names above are those of LLVM 21. LLVM 20 ships the same four as `FortranRuntime.*.lib` and `FortranDecimal.*.lib`.
