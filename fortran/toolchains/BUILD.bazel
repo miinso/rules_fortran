@@ -151,18 +151,49 @@ toolchain(
 
 # ===== Windows x86_64 Toolchain =====
 
+# the msvc c runtime of the build, read the way the cc toolchain reads it:
+# --features=static_link_msvcrt picks the static one, -c dbg its debug build
+config_setting(
+    name = "msvc_static_crt",
+    values = {"features": "static_link_msvcrt"},
+)
+
+config_setting(
+    name = "msvc_debug_crt",
+    values = {"compilation_mode": "dbg"},
+)
+
+# static and debug at once. it has the most conditions, so bazel picks it over
+# either setting above when all three match
+config_setting(
+    name = "msvc_static_debug_crt",
+    values = {
+        "compilation_mode": "dbg",
+        "features": "static_link_msvcrt",
+    },
+)
+
+_MSVC_RUNTIME_FLAG = select({
+    ":msvc_static_debug_crt": ["-fms-runtime-lib=static_dbg"],
+    ":msvc_static_crt": ["-fms-runtime-lib=static"],
+    ":msvc_debug_crt": ["-fms-runtime-lib=dll_dbg"],
+    "//conditions:default": ["-fms-runtime-lib=dll"],
+})
+
 fortran_toolchain(
     name = "windows_x86_64_toolchain_impl",
     archiver = "@flang_windows_x86_64//:llvm-ar",
     compiler = "@flang_windows_x86_64//:flang-new",
-    compiler_flags = [
-        # "-Wall",
-        # "-Wextra",
-    ],
+    compiler_flags = _MSVC_RUNTIME_FLAG,
     linker = "@flang_windows_x86_64//:flang-new",
-    linker_flags = [],
+    linker_flags = _MSVC_RUNTIME_FLAG,
     module_flag_format = "-J{}",
-    runtime_libraries = ["@flang_windows_x86_64//:runtime_libraries"],
+    runtime_libraries = ["@flang_windows_x86_64//:runtime_libraries"] + select({
+        ":msvc_static_debug_crt": ["@flang_windows_x86_64//:msvc_runtime_static_dbg"],
+        ":msvc_static_crt": ["@flang_windows_x86_64//:msvc_runtime_static"],
+        ":msvc_debug_crt": ["@flang_windows_x86_64//:msvc_runtime_dll_dbg"],
+        "//conditions:default": ["@flang_windows_x86_64//:msvc_runtime_dll"],
+    }),
     tool_deps = ["@flang_windows_x86_64//:compiler_files"],
 )
 

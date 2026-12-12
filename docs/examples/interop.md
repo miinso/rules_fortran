@@ -165,3 +165,26 @@ OK
     6.00     2.00     0.50
    10.00     3.67    -0.50
 ```
+
+## C runtime on Windows
+
+MSVC builds each object for one C runtime, and the linker refuses to mix them:
+
+```
+error LNK2038: mismatch detected for 'RuntimeLibrary': value 'MT_StaticRelease' doesn't match value 'MD_DynamicRelease'
+```
+
+The Flang toolchain follows the switch of the C++ toolchain, the `static_link_msvcrt` feature and the compilation mode, so C++ and Fortran objects agree.
+
+| Build | C++ compiles with | Fortran runtime linked |
+|-------|-------------------|------------------------|
+| default | `/MD` | `flang_rt.runtime.dynamic.lib` |
+| `--features=static_link_msvcrt` | `/MT` | `flang_rt.runtime.static.lib` |
+| `-c dbg` | `/MDd` | `flang_rt.runtime.dynamic_dbg.lib` |
+| `-c dbg --features=static_link_msvcrt` | `/MTd` | `flang_rt.runtime.static_dbg.lib` |
+
+Set the feature for the whole build, in `.bazelrc` or on the command line. `features = ["static_link_msvcrt"]` on one `cc_binary` changes that target alone, and its Fortran dependencies keep the other runtime.
+
+All four are static libraries: "dynamic" names the C runtime they call, not the library itself. Flang has no Fortran runtime DLL on Windows, so each executable and each DLL with Fortran code holds its own copy of the Fortran runtime.
+
+The names above are those of LLVM 21. LLVM 20 ships the same four as `FortranRuntime.*.lib` and `FortranDecimal.*.lib`.

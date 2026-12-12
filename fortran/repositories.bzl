@@ -85,8 +85,8 @@ filegroup(
 filegroup(
     name = "runtime_libraries",
     srcs = select({
+        # the fortran runtime itself is one of the msvc_runtime_* groups below
         "@platforms//os:windows": glob([
-            "lib/clang/*/lib/*/flang_rt.runtime.static.lib",
             "lib/clang/*/lib/*/clang_rt.builtins-*.lib",
         ], allow_empty = True),
         "@platforms//os:macos": glob([
@@ -103,6 +103,25 @@ filegroup(
         "//conditions:default": [],
     }),
 )
+
+# windows: the fortran runtime, one build per msvc c runtime (/MT, /MD, /MTd, /MDd)
+[
+    filegroup(
+        name = "msvc_runtime_" + runtime,
+        srcs = glob([
+            "lib/clang/*/lib/*/flang_rt.runtime.{}.lib".format(lib),
+            # llvm 20
+            "lib/FortranRuntime.{}.lib".format(lib),
+            "lib/FortranDecimal.{}.lib".format(lib),
+        ], allow_empty = True),
+    )
+    for runtime, lib in {
+        "dll": "dynamic",
+        "dll_dbg": "dynamic_dbg",
+        "static": "static",
+        "static_dbg": "static_dbg",
+    }.items()
+]
 
 filegroup(
     name = "wasm32_runtime_libraries",
@@ -199,6 +218,10 @@ alias(name = "compiler_files", actual = "@{base_name}_{platform}//:compiler_file
 alias(name = "all_files", actual = "@{base_name}_{platform}//:all_files")
 alias(name = "runtime_libraries", actual = "@{base_name}_{platform}//:runtime_libraries")
 alias(name = "wasm32_runtime_libraries", actual = "@{base_name}_{platform}//:wasm32_runtime_libraries")
+alias(name = "msvc_runtime_dll", actual = "@{base_name}_{platform}//:msvc_runtime_dll")
+alias(name = "msvc_runtime_dll_dbg", actual = "@{base_name}_{platform}//:msvc_runtime_dll_dbg")
+alias(name = "msvc_runtime_static", actual = "@{base_name}_{platform}//:msvc_runtime_static")
+alias(name = "msvc_runtime_static_dbg", actual = "@{base_name}_{platform}//:msvc_runtime_static_dbg")
 """.format(base_name = base_name, platform = platform))
 
 _flang_host_alias = repository_rule(

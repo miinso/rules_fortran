@@ -1,7 +1,10 @@
 """Tests that compile, link and run, for behavior analysis tests cannot see."""
 
 load("@bazel_skylib//rules:write_file.bzl", "write_file")
-load("//fortran:defs.bzl", "fortran_test")
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+load("@rules_cc//cc:cc_import.bzl", "cc_import")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+load("//fortran:defs.bzl", "fortran_library", "fortran_test")
 
 # Scenario: defines reach the preprocessor
 # Given a source with an uppercase extension
@@ -33,4 +36,57 @@ write_file(
 fortran_test(
     name = "generated_source_test",
     srcs = [":generated_src"],
+)
+
+# Scenario: c++ with the standard library links fortran
+# Given a fortran library that prints
+# And a c++ test that uses std::vector and calls it
+# When Bazel builds and runs the test
+# Then it links and exits 0
+fortran_library(
+    name = "io_sum",
+    srcs = ["io_sum.f90"],
+)
+
+cc_test(
+    name = "cpp_calls_fortran_test",
+    srcs = ["cpp_calls_fortran.cc"],
+    deps = [":io_sum"],
+)
+
+# Scenario: a dll with fortran inside and its caller share one c runtime
+# Given a windows dll built from c++ and a fortran library that prints
+# And a c++ test that calls the dll and also links the fortran library itself
+# When Bazel builds and runs the test
+# Then the dll and the test both link, and both fortran calls return their sums
+cc_binary(
+    name = "sum.dll",
+    srcs = ["sum_dll.cc"],
+    linkshared = True,
+    target_compatible_with = ["@platforms//os:windows"],
+    deps = [":io_sum"],
+)
+
+filegroup(
+    name = "sum_import_lib",
+    srcs = [":sum.dll"],
+    output_group = "interface_library",
+    target_compatible_with = ["@platforms//os:windows"],
+)
+
+cc_import(
+    name = "sum_dll",
+    interface_library = ":sum_import_lib",
+    shared_library = ":sum.dll",
+    target_compatible_with = ["@platforms//os:windows"],
+)
+
+cc_test(
+    name = "cpp_calls_fortran_dll_test",
+    srcs = ["cpp_calls_fortran_dll.cc"],
+    target_compatible_with = ["@platforms//os:windows"],
+    deps = [
+        ":io_sum",
+        ":sum_dll",
+    ],
 )
