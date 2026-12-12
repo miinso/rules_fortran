@@ -196,6 +196,83 @@ def _scan_options(flags):
         options.append("cpp")
     return options
 
+def _scan_macros(flags, defines):
+    """The -D and -U of a compile command as `define` / `undefine` lines for the scanner, in order."""
+    lines = []
+    key = None
+    for flag in flags:
+        if key:
+            lines.append(key + " " + flag)
+            key = None
+        elif flag == "-D":
+            key = "define"
+        elif flag == "-U":
+            key = "undefine"
+        elif flag.startswith("-D"):
+            lines.append("define " + flag[len("-D"):])
+        elif flag.startswith("-U"):
+            lines.append("undefine " + flag[len("-U"):])
+    return lines + ["define " + define for define in defines]
+
+def _scan_args(ctx, first, flags, macros, include_dirs, srcs):
+    """A params file for the scanner: the lines in first, then what it reads. See module_order.c."""
+    args = ctx.actions.args()
+    args.add_all(first)
+    args.add_all(_scan_options(flags), format_each = "option %s")
+    args.add_all(macros)
+    args.add_all(include_dirs, format_each = "include %s")
+    args.add_all(ctx.files.hdrs, format_each = "file %s")
+    args.add_all(srcs, format_each = "src %s")
+    args.use_param_file("%s", use_always = True)
+    args.set_param_file_format("multiline")
+    return args
+
+def _macro_answers(ctx, toolchain, prefix, flags, macros, include_dirs, srcs):
+    """Asks the compiler about the macros that the sources test and no define gives.
+
+    The scanner reads #if conditions itself. A name like __GFORTRAN__ or
+    _OPENMP is one that only the compiler knows, so:
+      1. the scanner writes a small source that tests each such name
+      2. one compiler run with -E, on the flags of a compile, preprocesses it
+    The scanner then reads the result when it orders the sources.
+
+    Returns:
+        the compiler's output, a File
+    """
+    probe = ctx.actions.declare_file(prefix + "probe.F90")
+    answers = ctx.actions.declare_file(prefix + "probe.out")
+    ctx.actions.run(
+        executable = ctx.executable._module_order,
+        arguments = [_scan_args(ctx, ["ask " + probe.path], flags, macros, include_dirs, srcs)],
+        inputs = srcs + ctx.files.hdrs,
+        outputs = [probe],
+        mnemonic = "FortranMacroNames",
+        progress_message = "Reading the conditions of %{label}",
+        toolchain = None,
+    )
+
+    # the flags of a compile of a preprocessed free-form source, with -E in place of -c
+    args = ctx.actions.args()
+    args.add_all(toolchain.compiler_flags)
+    args.add_all([opt for opt in ctx.attr.copts if opt not in _PER_SOURCE_SWITCHES])
+    args.add("-ffree-form")
+    args.add(toolchain.preprocessor_flag)
+    args.add_all(toolchain.preprocessor_flags)
+    args.add_all(ctx.attr.defines, format_each = "-D%s")
+    args.add("-E")
+    args.add(probe)
+    args.add("-o", answers)
+    ctx.actions.run(
+        executable = toolchain.compiler,
+        arguments = [args],
+        inputs = depset(direct = [probe], transitive = [toolchain.all_files]),
+        outputs = [answers],
+        mnemonic = "FortranMacroProbe",
+        progress_message = "Asking the compiler about the macros of %{label}",
+        toolchain = "@rules_fortran//fortran:toolchain_type",
+    )
+    return answers
+
 # a form or preprocessing switch in copts would apply to every source of the
 # one module pass run, while each per-source compile overrides it with the
 # switch for its own extension. dropped, so both steps read a source the same way
@@ -207,7 +284,9 @@ def _module_pass(ctx, toolchain, srcs, modules_from_deps):
     Sources of one target may USE each other's modules in any order, which
     only the source text knows. So:
       1. module_order (a small scanner) reads the srcs and writes the
-         module-defining ones in the order they have to be seen
+         module-defining ones in the order they have to be seen. with a
+         preprocessed source it first asks the compiler about macros, see
+         _macro_answers
       2. one compiler run, semantics only, takes them in that order and
          writes every .mod file into one directory
     The real per-source compiles then all read that directory and run in
@@ -230,21 +309,22 @@ def _module_pass(ctx, toolchain, srcs, modules_from_deps):
     flags = toolchain.compiler_flags + ctx.attr.copts
     include_dirs = _include_flags(flags) + _include_dirs(ctx, ctx.attr.includes)
 
-    # one `key value` per line, see module_order.c
-    scan_args = ctx.actions.args()
-    scan_args.add(order, format = "order %s")
-    scan_args.add(empty, format = "empty %s")
-    scan_args.add_all(_scan_options(flags), format_each = "option %s")
-    scan_args.add_all(include_dirs, format_each = "include %s")
-    scan_args.add_all(ctx.files.hdrs, format_each = "file %s")
-    scan_args.add_all(srcs, format_each = "src %s")
-    scan_args.use_param_file("%s", use_always = True)
-    scan_args.set_param_file_format("multiline")
+    # conditions count in the sources that the compiler preprocesses
+    preprocessed = _cpp_from_copts(ctx.attr.copts) or [src for src in srcs if _needs_preprocessing(src)]
+    macros = []
+    first = ["order " + order.path, "empty " + empty.path]
+    scan_inputs = srcs + ctx.files.hdrs
+    if preprocessed:
+        macros = _scan_macros(flags + toolchain.preprocessor_flags, ctx.attr.defines)
+        answers = _macro_answers(ctx, toolchain, prefix, flags, macros, include_dirs, srcs)
+        first.append("answers " + answers.path)
+        scan_inputs = scan_inputs + [answers]
+
     ctx.actions.run(
         executable = ctx.executable._module_order,
-        arguments = [scan_args],
+        arguments = [_scan_args(ctx, first, flags, macros, include_dirs, srcs)],
         # hdrs too: INCLUDE / #include'd files can define and use modules
-        inputs = srcs + ctx.files.hdrs,
+        inputs = scan_inputs,
         outputs = [order, empty],
         mnemonic = "FortranModuleOrder",
         progress_message = "Ordering Fortran modules of %{label}",

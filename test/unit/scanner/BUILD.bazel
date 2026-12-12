@@ -550,10 +550,10 @@ fortran_test(
     deps = [":shadow_tgt"],
 )
 
-# Scenario: each scanner candidate on small cases
-# Given the scanner in c and the scanner in c++
-# When the same script drives each one: errors, limits, the order file, the bytes
-# Then both pass
+# Scenario: the scanner on small cases
+# Given the scanner as a program of its own
+# When a script drives it: errors, limits, the order file, the bytes, conditions
+# Then each case passes
 [
     sh_test(
         name = "module_order_{}_test".format(language),
@@ -566,7 +566,6 @@ fortran_test(
     )
     for language in [
         "c",
-        "cc",
     ]
 ]
 
@@ -584,20 +583,17 @@ filegroup(
 
 _CANDIDATES = [
     "c=$(rlocationpath //fortran/private/tools:module_order_c)",
-    "cc=$(rlocationpath //fortran/private/tools:module_order_cc)",
 ]
 
 _CANDIDATE_DATA = [
     "//fortran/private/tools:module_order_c",
-    "//fortran/private/tools:module_order_cc",
     "@bazel_tools//tools/bash/runfiles",
 ]
 
-# Scenario: the candidates write the same bytes
+# Scenario: the scanner writes the bytes that the scanner before it wrote
 # Given every fixture directory of this package as one target
-# When the scanner in c and the scanner in c++ read it, under three sets of options
-# Then both give the same exit code, error line and files
-# And the result has the checksum that the scanner before them gave
+# When the scanner reads it, under three sets of options
+# Then the exit codes, error lines and files have the checksum that the scanner in fortran gave
 sh_test(
     name = "scanners_agree_test",
     srcs = ["scanners_agree_test.sh"],
@@ -608,10 +604,10 @@ sh_test(
     data = _CANDIDATE_DATA + [":fixtures"],
 )
 
-# Scenario: the candidates on one large target
+# Scenario: the scanner on one large target
 # Given a generated target of 4000 sources
-# When the scanner in c and the scanner in c++ order it
-# Then both succeed with the same output, and the log holds a BENCH line for each
+# When the scanner orders it
+# Then it succeeds, and the log holds a BENCH line with its time and size
 sh_test(
     name = "scanner_bench",
     srcs = ["scanner_bench.sh"],

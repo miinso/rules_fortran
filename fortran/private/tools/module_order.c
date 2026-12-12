@@ -1,10 +1,49 @@
-/* module_order in c: the same scanner as module_order.cc, for the trial that
- * picks one of the two. see module_order.cc for what it does.
+/* module_order: works out in which order the sources of one target must be
+ * seen so that every MODULE is compiled before the sources that USE it.
+ *
+ * usage: module_order <params file>
+ *   the params file holds one `key value` per line:
+ *     order <path>     the order file to write
+ *     empty <path>     the placeholder source to write
+ *     src <path>       a source of the target (any order)
+ *     file <path>      a declared file that INCLUDE / #include may read (hdrs)
+ *     include <dir>    a dir INCLUDE / #include searches, in this order
+ *     option openmp                 `!$` lines are code (-fopenmp)
+ *     option d-lines-as-code        fixed-form `d` lines are code
+ *     option fixed-line-length <n>  fixed-form line width, 0 = none (default 72)
+ *     option cpp                    every source is preprocessed, not only .F/.F90/...
+ *     define <name>[=<text>]        a -D of the compile command
+ *     undefine <name>               a -U of the compile command
+ *     ask <path>       writes a source that asks the compiler about macros, and
+ *                      nothing else (no `order` and `empty` needed)
+ *     answers <path>   the compiler's -E output for that source
+ *     dump <path>      testing only: writes what was read from each source
+ *
+ * the order file is a compiler response file listing every source that defines
+ * a module or submodule, each after the sources whose modules it uses. sources
+ * that define no module are left out: nothing needs them compiled first. when
+ * no source defines one it lists the placeholder, so it is never empty.
+ *
+ * this is a statement scanner, not a parser. it joins continuation lines, skips
+ * comments and strings, follows INCLUDE / #include files among the declared
+ * files, and reads `module x`, `submodule (p) x` and `use x` at the start of a
+ * statement.
+ *
+ * in a source that the compiler preprocesses it reads #if, #ifdef, #ifndef,
+ * #elif, #else, #define and #undef, and skips the lines of a branch that is
+ * off. macros come from the `define` lines and from the #define lines it reads.
+ * any other name a condition tests is one that only the compiler knows: with
+ * `ask` those names go into a small source, the rules run the compiler on it
+ * with -E, and `answers` brings the result back. a condition that is still not
+ * decided (no answers, a file outside the declared ones was included, a shape
+ * of #if this does not read) keeps every branch that could be on, so a `use`
+ * there can still add an ordering edge that no build has.
  *
  * the output is the same bytes on every platform: files are read and written
  * in binary mode, lines end in \n, text is compared byte by byte with no
  * locale, and every order comes from the params file or from a stable sort. */
 
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -380,6 +419,598 @@ static size_t find_first(const list* names, const size_t* sorted_idx, const char
 
 static int is_declared(const str* path) { return find_first(&files, files_sorted, path->s, path->n) != NPOS; }
 
+/* ---- macros ---- */
+
+/* what is known about a macro name */
+#define UNDEFINED 0
+#define DEFINED 1
+#define UNKNOWN 2
+
+typedef struct {
+    str name, text, params; /* params: the parameter names, each followed by a comma */
+    int kind, has_params;
+} macro;
+
+typedef struct {
+    macro* v;
+    size_t n, cap;
+} macro_table;
+
+/* target: from the params file. answers: what the compiler said about the
+ * names it was asked. source: the state while one source is read, which
+ * starts as target and follows #define and #undef */
+static macro_table target_macros, answer_macros, source_macros;
+/* names that a condition tested and nothing here decides */
+static list asked;
+/* an #include could not be read, so a name that source_macros lacks is unknown */
+static int tainted = 0;
+static size_t include_reads = 0;
+/* 1, or UNKNOWN while the file being read was included from a branch that may be off */
+static int outer_state = 1;
+static str ask_path, answers_path;
+static int has_ask = 0, has_answers = 0;
+
+static int is_name_start(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; }
+
+static int is_name_char(char c) { return is_name_start(c) || (c >= '0' && c <= '9'); }
+
+static macro* find_macro(const macro_table* t, const char* name, size_t n) {
+    size_t k;
+    for (k = 0; k < t->n; k++) {
+        if (t->v[k].name.n == n && memcmp(t->v[k].name.s, name, n) == 0) return &t->v[k];
+    }
+    return NULL;
+}
+
+static void set_macro(macro_table* t, const char* name, size_t n, int kind, const char* text, size_t tn,
+                      const char* params, size_t pn, int has_params) {
+    macro* m = find_macro(t, name, n);
+    if (m == NULL) {
+        if (t->n == t->cap) {
+            t->cap = t->cap ? t->cap * 2 : 16;
+            t->v = (macro*)grow(t->v, t->cap * sizeof(macro));
+        }
+        m = &t->v[t->n++];
+        memset(m, 0, sizeof(macro));
+        set(&m->name, name, n);
+    }
+    m->kind = kind;
+    m->has_params = has_params;
+    set(&m->text, text, tn);
+    set(&m->params, params, pn);
+}
+
+/* a source starts with the macros of the target */
+static void start_source_macros(void) {
+    size_t k;
+    for (k = 0; k < source_macros.n; k++) {
+        free(source_macros.v[k].name.s);
+        free(source_macros.v[k].text.s);
+        free(source_macros.v[k].params.s);
+    }
+    source_macros.n = 0;
+    for (k = 0; k < target_macros.n; k++) {
+        const macro* m = &target_macros.v[k];
+        set_macro(&source_macros, m->name.s, m->name.n, m->kind, m->text.s, m->text.n, "", 0, 0);
+    }
+    tainted = 0;
+    include_reads = 0;
+    outer_state = 1;
+}
+
+/* DEFINED, UNDEFINED or UNKNOWN. a name that nothing decides is noted, so
+ * that the compiler can be asked about it */
+static int lookup(const char* name, size_t n, const macro** found) {
+    const macro* m = find_macro(&source_macros, name, n);
+    size_t k;
+    *found = m;
+    if (m != NULL) return m->kind;
+    if (tainted) return UNKNOWN;
+    m = find_macro(&answer_macros, name, n);
+    *found = m;
+    if (m != NULL) return m->kind;
+    for (k = 0; k < asked.n; k++) {
+        if (asked.v[k].n == n && memcmp(asked.v[k].s, name, n) == 0) return UNKNOWN;
+    }
+    push(&asked, name, n);
+    return UNKNOWN;
+}
+
+/* `define name`, `define name=text`: a -D of the target */
+static void define_from_params(const char* value, size_t n) {
+    size_t eq = find_char(value, n, '=', 0);
+    if (eq == NPOS) {
+        set_macro(&target_macros, value, n, DEFINED, "1", 1, "", 0, 0);
+    } else {
+        set_macro(&target_macros, value, eq, DEFINED, value + eq + 1, n - eq - 1, "", 0, 0);
+    }
+}
+
+/* ---- #if expressions ---- */
+
+/* an integer, or not known */
+typedef struct {
+    int known;
+    long long v;
+} value;
+
+typedef struct {
+    const char* s;
+    size_t n, pos;
+    int depth, bad;
+} expr;
+
+#define MAX_EXPANSION_DEPTH 16
+
+static value evaluate(const char* text, size_t n, int depth);
+static value ternary(expr* e);
+
+static value unknown_value(void) {
+    value r = {0, 0};
+    return r;
+}
+
+static value known_value(long long v) {
+    value r = {1, 0};
+    r.v = v;
+    return r;
+}
+
+/* blanks and c comments */
+static void skip_blank(expr* e) {
+    for (;;) {
+        while (e->pos < e->n && (e->s[e->pos] == ' ' || e->s[e->pos] == '\t')) e->pos++;
+        if (e->pos + 1 < e->n && e->s[e->pos] == '/' && e->s[e->pos + 1] == '*') {
+            size_t k = e->pos + 2;
+            while (k + 1 < e->n && !(e->s[k] == '*' && e->s[k + 1] == '/')) k++;
+            e->pos = k + 1 < e->n ? k + 2 : e->n;
+        } else if (e->pos + 1 < e->n && e->s[e->pos] == '/' && e->s[e->pos + 1] == '/') {
+            e->pos = e->n;
+        } else {
+            return;
+        }
+    }
+}
+
+static int take(expr* e, char c) {
+    skip_blank(e);
+    if (e->pos >= e->n || e->s[e->pos] != c) return 0;
+    e->pos++;
+    return 1;
+}
+
+/* the text of a macro with arguments, with each parameter replaced */
+static str substituted(const macro* m, const list* args) {
+    str out = copy("", 0);
+    const char* body = m->text.s;
+    size_t k = 0;
+    while (k < m->text.n) {
+        if (is_name_start(body[k]) && (k == 0 || !is_name_char(body[k - 1]))) {
+            size_t start = k, p = 0, index = 0, found = NPOS;
+            while (k < m->text.n && is_name_char(body[k])) k++;
+            while (p < m->params.n) {
+                size_t q = find_char(m->params.s, m->params.n, ',', p);
+                if (q - p == k - start && memcmp(m->params.s + p, body + start, k - start) == 0) {
+                    found = index;
+                    break;
+                }
+                p = q + 1;
+                index++;
+            }
+            if (found != NPOS && found < args->n) {
+                append(&out, "(", 1);
+                append(&out, args->v[found].s, args->v[found].n);
+                append(&out, ")", 1);
+            } else {
+                append(&out, body + start, k - start);
+            }
+        } else {
+            append(&out, body + k, 1);
+            k++;
+        }
+    }
+    return out;
+}
+
+static value number(expr* e) {
+    unsigned long long v = 0;
+    unsigned base = 10;
+    if (e->s[e->pos] == '0' && e->pos + 1 < e->n && (e->s[e->pos + 1] == 'x' || e->s[e->pos + 1] == 'X')) {
+        base = 16;
+        e->pos += 2;
+    } else if (e->s[e->pos] == '0') {
+        base = 8;
+    }
+    for (; e->pos < e->n; e->pos++) {
+        char c = e->s[e->pos];
+        unsigned digit;
+        if (c >= '0' && c <= '9') {
+            digit = (unsigned)(c - '0');
+        } else if (base == 16 && c >= 'a' && c <= 'f') {
+            digit = (unsigned)(c - 'a') + 10;
+        } else if (base == 16 && c >= 'A' && c <= 'F') {
+            digit = (unsigned)(c - 'A') + 10;
+        } else {
+            break;
+        }
+        if (digit >= base) e->bad = 1;
+        v = v * base + digit;
+    }
+    while (e->pos < e->n && in_set(e->s[e->pos], "uUlL")) e->pos++;
+    /* 1.5 or 1e3: not an integer */
+    if (e->pos < e->n && (is_name_char(e->s[e->pos]) || e->s[e->pos] == '.')) e->bad = 1;
+    return known_value((long long)v);
+}
+
+/* defined(x), a macro, or a macro with arguments */
+static value name_value(expr* e) {
+    size_t start = e->pos, n;
+    const macro* m;
+    int kind;
+    while (e->pos < e->n && is_name_char(e->s[e->pos])) e->pos++;
+    n = e->pos - start;
+    if (n == 7 && memcmp(e->s + start, "defined", 7) == 0) {
+        int paren = take(e, '(');
+        size_t at;
+        skip_blank(e);
+        at = e->pos;
+        while (e->pos < e->n && is_name_char(e->s[e->pos])) e->pos++;
+        n = e->pos - at;
+        if (n == 0 || (paren && !take(e, ')'))) {
+            e->bad = 1;
+            return unknown_value();
+        }
+        kind = lookup(e->s + at, n, &m);
+        return kind == UNKNOWN ? unknown_value() : known_value(kind == DEFINED);
+    }
+    kind = lookup(e->s + start, n, &m);
+    skip_blank(e);
+    if (e->pos < e->n && e->s[e->pos] == '(') {
+        /* the arguments, each up to a comma on the first level */
+        list args = {NULL, 0, 0};
+        size_t level = 0, from = e->pos + 1, k;
+        value result = unknown_value();
+        int closed = 0;
+        for (; e->pos < e->n && !closed; e->pos++) {
+            char c = e->s[e->pos];
+            if (c == '(') {
+                level++;
+            } else if (c == ')') {
+                level--;
+                if (level == 0) {
+                    push(&args, e->s + from, e->pos - from);
+                    closed = 1;
+                }
+            } else if (c == ',' && level == 1) {
+                push(&args, e->s + from, e->pos - from);
+                from = e->pos + 1;
+            }
+        }
+        if (!closed) e->bad = 1;
+        if (closed && kind == DEFINED && m->has_params && e->depth < MAX_EXPANSION_DEPTH) {
+            str body = substituted(m, &args);
+            result = evaluate(body.s, body.n, e->depth + 1);
+            free(body.s);
+        }
+        for (k = 0; k < args.n; k++) free(args.v[k].s);
+        free(args.v);
+        return result;
+    }
+    if (kind == UNKNOWN) return unknown_value();
+    if (kind == UNDEFINED) return known_value(0); /* as cpp reads a name that is no macro */
+    if (m->has_params || m->text.n == 0 || e->depth >= MAX_EXPANSION_DEPTH) return unknown_value();
+    return evaluate(m->text.s, m->text.n, e->depth + 1);
+}
+
+static value unary(expr* e) {
+    value v;
+    char c;
+    skip_blank(e);
+    if (e->pos >= e->n) {
+        e->bad = 1;
+        return unknown_value();
+    }
+    c = e->s[e->pos];
+    if (c == '(') {
+        e->pos++;
+        v = ternary(e);
+        if (!take(e, ')')) e->bad = 1;
+        return v;
+    }
+    if (c == '!' || c == '-' || c == '+' || c == '~') {
+        e->pos++;
+        v = unary(e);
+        if (v.known && c == '!') v.v = !v.v;
+        if (v.known && c == '-') v.v = (long long)(0 - (unsigned long long)v.v);
+        if (v.known && c == '~') v.v = ~v.v;
+        return v;
+    }
+    if (c >= '0' && c <= '9') return number(e);
+    if (is_name_start(c)) return name_value(e);
+    e->bad = 1;
+    return unknown_value();
+}
+
+/* the operator of this level at the cursor, 0 if there is none */
+static int binary_operator(expr* e, int level) {
+    char a, b;
+    int op = 0, width = 1;
+    skip_blank(e);
+    a = e->pos < e->n ? e->s[e->pos] : 0;
+    b = e->pos + 1 < e->n ? e->s[e->pos + 1] : 0;
+    if (level == 0 && a == '|' && b == '|') {
+        op = 'O';
+        width = 2;
+    } else if (level == 1 && a == '&' && b == '&') {
+        op = 'A';
+        width = 2;
+    } else if (level == 2 && a == '|' && b != '|') {
+        op = '|';
+    } else if (level == 3 && a == '^') {
+        op = '^';
+    } else if (level == 4 && a == '&' && b != '&') {
+        op = '&';
+    } else if (level == 5 && (a == '=' || a == '!') && b == '=') {
+        op = a == '=' ? 'E' : 'N';
+        width = 2;
+    } else if (level == 6 && (a == '<' || a == '>') && b == '=') {
+        op = a == '<' ? 'l' : 'g';
+        width = 2;
+    } else if (level == 6 && (a == '<' || a == '>') && b != a) {
+        op = a;
+    } else if (level == 7 && (a == '<' || a == '>') && b == a) {
+        op = a == '<' ? 'L' : 'R';
+        width = 2;
+    } else if (level == 8 && (a == '+' || a == '-')) {
+        op = a;
+    } else if (level == 9 && (a == '*' || a == '/' || a == '%')) {
+        op = a;
+    }
+    if (op != 0) e->pos += (size_t)width;
+    return op;
+}
+
+static value apply(int op, value x, value y) {
+    unsigned long long ux = (unsigned long long)x.v, uy = (unsigned long long)y.v;
+    if (op == 'A') {
+        if ((x.known && x.v == 0) || (y.known && y.v == 0)) return known_value(0);
+        return x.known && y.known ? known_value(1) : unknown_value();
+    }
+    if (op == 'O') {
+        if ((x.known && x.v != 0) || (y.known && y.v != 0)) return known_value(1);
+        return x.known && y.known ? known_value(0) : unknown_value();
+    }
+    if (!x.known || !y.known) return unknown_value();
+    switch (op) {
+    case '|':
+        return known_value(x.v | y.v);
+    case '^':
+        return known_value(x.v ^ y.v);
+    case '&':
+        return known_value(x.v & y.v);
+    case 'E':
+        return known_value(x.v == y.v);
+    case 'N':
+        return known_value(x.v != y.v);
+    case '<':
+        return known_value(x.v < y.v);
+    case 'l':
+        return known_value(x.v <= y.v);
+    case '>':
+        return known_value(x.v > y.v);
+    case 'g':
+        return known_value(x.v >= y.v);
+    case 'L':
+        return y.v < 0 || y.v > 62 ? unknown_value() : known_value((long long)(ux << y.v));
+    case 'R':
+        return y.v < 0 || y.v > 62 || x.v < 0 ? unknown_value() : known_value(x.v >> y.v);
+    case '+':
+        return known_value((long long)(ux + uy));
+    case '-':
+        return known_value((long long)(ux - uy));
+    case '*':
+        return known_value((long long)(ux * uy));
+    case '/':
+    case '%':
+        if (y.v == 0 || (y.v == -1 && x.v == LLONG_MIN)) return unknown_value();
+        return known_value(op == '/' ? x.v / y.v : x.v % y.v);
+    }
+    return unknown_value();
+}
+
+static value binary(expr* e, int level) {
+    value left;
+    int op;
+    if (level == 10) return unary(e);
+    left = binary(e, level + 1);
+    while (!e->bad && (op = binary_operator(e, level)) != 0) left = apply(op, left, binary(e, level + 1));
+    return left;
+}
+
+static value ternary(expr* e) {
+    value c = binary(e, 0), a, b;
+    if (!take(e, '?')) return c;
+    a = ternary(e);
+    if (!take(e, ':')) {
+        e->bad = 1;
+        return unknown_value();
+    }
+    b = ternary(e);
+    if (!c.known) return a.known && b.known && a.v == b.v ? a : unknown_value();
+    return c.v ? a : b;
+}
+
+/* the value of a #if expression. a shape this does not read is not known */
+static value evaluate(const char* text, size_t n, int depth) {
+    expr e;
+    value v;
+    e.s = text;
+    e.n = n;
+    e.pos = 0;
+    e.depth = depth;
+    e.bad = 0;
+    v = ternary(&e);
+    skip_blank(&e);
+    return e.bad || e.pos < e.n ? unknown_value() : v;
+}
+
+/* ---- conditions ---- */
+
+#define MAX_CONDITION_DEPTH 64
+
+typedef struct {
+    int state; /* of the branch being read: 1 on, 0 off, UNKNOWN may be either */
+    int taken; /* this branch or one before it is known to be the one */
+    int maybe; /* a branch before this one may be the one */
+} frame;
+
+/* the open #if groups of one file */
+typedef struct {
+    frame v[MAX_CONDITION_DEPTH];
+    size_t n, deeper;
+} conditions;
+
+/* 1: the line counts. 0: it does not. UNKNOWN: it may, so it is read, as
+ * every line was before the scanner read conditions */
+static int reading(const conditions* c) {
+    int result = outer_state;
+    size_t k;
+    for (k = 0; k < c->n; k++) {
+        if (c->v[k].state == 0) return 0;
+        if (c->v[k].state == UNKNOWN) result = UNKNOWN;
+    }
+    return c->deeper > 0 ? UNKNOWN : result;
+}
+
+/* #if, #ifdef, #ifndef, #elif, #else, #endif */
+/* the value of the condition on a #if, #ifdef, #ifndef, #elif or #else line */
+static value condition_value(const char* word, size_t wn, const char* rest, size_t rn, int continued) {
+    const macro* m;
+    size_t n = 0;
+    int kind;
+    if (equals(word, wn, "else")) return known_value(1);
+    if (continued) return unknown_value(); /* over several lines: not read */
+    if (equals(word, wn, "if") || equals(word, wn, "elif")) return evaluate(rest, rn, 0);
+    while (n < rn && is_name_char(rest[n])) n++;
+    kind = n > 0 ? lookup(rest, n, &m) : UNKNOWN;
+    return kind == UNKNOWN ? unknown_value() : known_value((kind == DEFINED) == equals(word, wn, "ifdef"));
+}
+
+static void condition_line(conditions* c, const char* word, size_t wn, const char* rest, size_t rn, int continued) {
+    value v;
+    frame* f;
+    int outer;
+    if (equals(word, wn, "endif")) {
+        if (c->deeper > 0) {
+            c->deeper--;
+        } else if (c->n > 0) {
+            c->n--;
+        }
+        return;
+    }
+    if (word[0] == 'i') {
+        if (c->n == MAX_CONDITION_DEPTH) {
+            c->deeper++;
+            return;
+        }
+        outer = reading(c);
+        f = &c->v[c->n++];
+        f->maybe = 0;
+        if (outer == 0) {
+            /* nothing in here counts, so its condition is not read either */
+            f->state = 0;
+            f->taken = 1;
+            return;
+        }
+        v = condition_value(word, wn, rest, rn, continued);
+        if (!v.known) {
+            f->state = UNKNOWN;
+            f->taken = 0;
+            f->maybe = 1;
+        } else {
+            f->state = v.v != 0;
+            f->taken = v.v != 0;
+        }
+        return;
+    }
+    if (c->deeper > 0 || c->n == 0) return;
+    f = &c->v[c->n - 1];
+    c->n--;
+    outer = reading(c);
+    c->n++;
+    if (outer == 0 || f->taken) {
+        f->state = 0;
+        f->taken = 1;
+        return;
+    }
+    v = condition_value(word, wn, rest, rn, continued);
+    if (!v.known) {
+        f->state = UNKNOWN;
+        f->maybe = 1;
+    } else if (v.v != 0) {
+        /* the one, unless a branch before it was */
+        f->state = f->maybe ? UNKNOWN : 1;
+        f->taken = 1;
+    } else {
+        f->state = 0;
+    }
+}
+
+/* #define name text, #define name(a, b) text */
+static void define_line(const char* rest, size_t rn, int state, int continued) {
+    const char* text;
+    size_t n = 0, tn;
+    while (n < rn && is_name_char(rest[n])) n++;
+    if (n == 0 || !is_name_start(rest[0])) return;
+    if (state != 1 || continued) {
+        /* on a branch that may be off, or over several lines: not known from here on */
+        set_macro(&source_macros, rest, n, UNKNOWN, "", 0, "", 0, 0);
+    } else if (n < rn && rest[n] == '(') {
+        str params = copy("", 0);
+        size_t close = find_char(rest, rn, ')', n), k = n + 1;
+        if (close == NPOS) {
+            set_macro(&source_macros, rest, n, UNKNOWN, "", 0, "", 0, 0);
+        } else {
+            while (k < close) {
+                size_t start;
+                while (k < close && rest[k] == ' ') k++;
+                start = k;
+                while (k < close && is_name_char(rest[k])) k++;
+                if (k > start) {
+                    append(&params, rest + start, k - start);
+                    append(&params, ",", 1);
+                }
+                while (k < close && rest[k] != ',') k++;
+                k++;
+            }
+            tn = after(rest, rn, close + 1, &text);
+            set_macro(&source_macros, rest, n, DEFINED, text, tn, params.s, params.n, 1);
+        }
+        free(params.s);
+    } else {
+        tn = after(rest, rn, n, &text);
+        set_macro(&source_macros, rest, n, DEFINED, text, tn, "", 0, 0);
+    }
+}
+
+/* the name that a use or module name stands for, if it is a macro whose text
+ * is one name. lowered, as fortran names are here */
+static int macro_stands_for(const char* text, size_t n, str* out) {
+    int step, changed = 0;
+    set(out, text, n);
+    for (step = 0; step < MAX_EXPANSION_DEPTH; step++) {
+        const macro* m = find_macro(&source_macros, out->s, out->n);
+        size_t k = 0;
+        if (m == NULL || m->kind != DEFINED || m->has_params || m->text.n == 0 || !is_name_start(m->text.s[0])) break;
+        while (k < m->text.n && is_name_char(m->text.s[k])) k++;
+        if (k != m->text.n || (k == out->n && memcmp(m->text.s, out->s, k) == 0)) break;
+        set(out, m->text.s, m->text.n);
+        changed = 1;
+    }
+    if (changed) lower(out->s, out->n);
+    return changed;
+}
+
 /* ---- params ---- */
 
 static void set_option(const char* value, size_t n) {
@@ -436,11 +1067,21 @@ static void read_params(const char* params) {
             free(path.s);
         } else if (equals(line.s, blank, "option")) {
             set_option(value, vn);
+        } else if (equals(line.s, blank, "define")) {
+            define_from_params(value, vn);
+        } else if (equals(line.s, blank, "undefine")) {
+            set_macro(&target_macros, value, vn, UNDEFINED, "", 0, "", 0, 0);
+        } else if (equals(line.s, blank, "ask")) {
+            set(&ask_path, value, vn);
+            has_ask = 1;
+        } else if (equals(line.s, blank, "answers")) {
+            set(&answers_path, value, vn);
+            has_answers = 1;
         } else {
             die2("unknown params line: ", line.s);
         }
     }
-    if (!has_order || !has_empty) die2("params file needs an `order` and an `empty` line", "");
+    if (!has_ask && (!has_order || !has_empty)) die2("params file needs an `order` and an `empty` line", "");
     /* sources can be included too */
     for (k = 0; k < srcs.n; k++) push(&files, srcs.v[k].s, srcs.v[k].n);
     files_sorted = sort_index(&files);
@@ -452,28 +1093,41 @@ static void read_params(const char* params) {
 
 static void scan_file(size_t owner, const str* path, int fixed_form, int preprocessed, int depth);
 
-/* a second read of a file finds the same modules and uses again */
+#define MAX_INCLUDE_READS 4096
+
+/* a second read of a file finds the same modules and uses again. not so under
+ * the preprocessor: the macros can differ by then, so the file is read again,
+ * up to a limit that stops a ring of includes */
 static void scan_once(size_t owner, const str* file, int fixed, int preprocessed, int depth) {
     size_t j;
-    for (j = 0; j < included.n; j++) {
-        if (included.v[j].n == file->n && memcmp(included.v[j].s, file->s, file->n) == 0) return;
+    if (preprocessed) {
+        if (include_reads++ >= MAX_INCLUDE_READS) {
+            tainted = 1;
+            return;
+        }
+    } else {
+        for (j = 0; j < included.n; j++) {
+            if (included.v[j].n == file->n && memcmp(included.v[j].s, file->s, file->n) == 0) return;
+        }
+        push(&included, file->s, file->n);
     }
-    push(&included, file->s, file->n);
     scan_file(owner, file, fixed, preprocessed, depth + 1);
 }
 
 /* reads an included file into the includer's source, if it is a declared file.
- * an undeclared or missing one is skipped: the compile reports it */
-static void include_file(size_t owner, const str* includer, const char* name, size_t nn, int near_includer, int fixed,
+ * an undeclared or missing one is skipped: the compile reports it. returns
+ * whether the file is a declared one */
+static int include_file(size_t owner, const str* includer, const char* name, size_t nn, int near_includer, int fixed,
                          int preprocessed, int depth) {
     str candidate;
     size_t k;
-    if (depth >= MAX_INCLUDE_DEPTH) return;
+    if (depth >= MAX_INCLUDE_DEPTH) return 0;
     candidate = normalized(name, nn);
     if ((candidate.n > 0 && candidate.s[0] == '/') || find_char(candidate.s, candidate.n, ':', 0) == 1) {
-        if (is_declared(&candidate)) scan_once(owner, &candidate, fixed, preprocessed, depth);
+        int declared = is_declared(&candidate);
+        if (declared) scan_once(owner, &candidate, fixed, preprocessed, depth);
         free(candidate.s);
-        return;
+        return declared;
     }
     free(candidate.s);
     if (near_includer) {
@@ -481,7 +1135,7 @@ static void include_file(size_t owner, const str* includer, const char* name, si
         if (is_declared(&candidate)) {
             scan_once(owner, &candidate, fixed, preprocessed, depth);
             free(candidate.s);
-            return;
+            return 1;
         }
         free(candidate.s);
     }
@@ -490,27 +1144,60 @@ static void include_file(size_t owner, const str* includer, const char* name, si
         if (is_declared(&candidate)) {
             scan_once(owner, &candidate, fixed, preprocessed, depth);
             free(candidate.s);
-            return;
+            return 1;
         }
         free(candidate.s);
     }
+    return 0;
 }
 
-/* #include "file" (searched next to the includer first) or #include <file> */
-static void directive(size_t owner, const str* path, const str* line, int fixed, int preprocessed, int depth) {
+/* a preprocessor line. #include "file" (searched next to the includer first)
+ * or #include <file> in any source; conditions and macros in a source that the
+ * compiler preprocesses */
+static void directive(size_t owner, const str* path, const str* raw, int fixed, int preprocessed, int depth,
+                      conditions* c) {
+    str line = copy(raw->s, raw->n);
     const char *text, *rest;
-    size_t hash = find_char(line->s, line->n, '#', 0);
-    size_t tn = after(line->s, line->n, hash + 1, &text), rn, close;
-    char word[7];
-    if (tn < 7) return;
-    memcpy(word, text, 7);
-    lower(word, 7);
-    if (memcmp(word, "include", 7) != 0) return;
-    rn = after(text, tn, 7, &rest);
-    if (rn < 3 || (rest[0] != '"' && rest[0] != '<')) return;
-    close = find_char(rest, rn, rest[0] == '"' ? '"' : '>', 1);
-    if (close == NPOS || close < 2) return;
-    include_file(owner, path, rest + 1, close - 1, rest[0] == '"', fixed, preprocessed, depth);
+    size_t hash, tn, wn = 0, rn, close;
+    int continued = ends_in_backslash(raw), state, found = 0, saved;
+    char word[8];
+    blank_out(&line);
+    hash = find_char(line.s, line.n, '#', 0);
+    tn = after(line.s, line.n, hash + 1, &text);
+    while (wn < tn && wn < 8 && ((text[wn] >= 'a' && text[wn] <= 'z') || (text[wn] >= 'A' && text[wn] <= 'Z'))) wn++;
+    if (wn == 0 || wn == 8) {
+        free(line.s);
+        return;
+    }
+    memcpy(word, text, wn);
+    lower(word, wn);
+    rn = after(text, tn, wn, &rest);
+    state = preprocessed ? reading(c) : 1;
+    if (preprocessed && (equals(word, wn, "if") || equals(word, wn, "ifdef") || equals(word, wn, "ifndef") ||
+                         equals(word, wn, "elif") || equals(word, wn, "else") || equals(word, wn, "endif"))) {
+        condition_line(c, word, wn, rest, rn, continued);
+    } else if (state == 0) {
+        /* on a branch that is off */
+    } else if (preprocessed && equals(word, wn, "define")) {
+        define_line(rest, rn, state, continued);
+    } else if (preprocessed && equals(word, wn, "undef")) {
+        size_t n = 0;
+        while (n < rn && is_name_char(rest[n])) n++;
+        if (n > 0) set_macro(&source_macros, rest, n, state == 1 ? UNDEFINED : UNKNOWN, "", 0, "", 0, 0);
+    } else if (equals(word, wn, "include")) {
+        if (rn >= 3 && (rest[0] == '"' || rest[0] == '<')) {
+            close = find_char(rest, rn, rest[0] == '"' ? '"' : '>', 1);
+            if (close != NPOS && close >= 2) {
+                saved = outer_state;
+                outer_state = state;
+                found = include_file(owner, path, rest + 1, close - 1, rest[0] == '"', fixed, preprocessed, depth);
+                outer_state = saved;
+            }
+        }
+        /* a file this did not read can define anything */
+        if (preprocessed && !found) tainted = 1;
+    }
+    free(line.s);
 }
 
 static int is_procedure_word(const char* name, size_t n) {
@@ -561,7 +1248,7 @@ static void statement(size_t owner, const str* path, const str* text, size_t beg
         rn = after(low.s, low.n, 6, &rest);
         n = name_length(rest, rn);
         if (n != 0 && n == rn && !(low.s[6] != ' ' && is_procedure_word(rest, rn))) {
-            set(&name, rest, rn);
+            if (!preprocessed || !macro_stands_for(original.s + (rest - low.s), rn, &name)) set(&name, rest, rn);
             add_provide(owner, &name, path);
         }
     } else if (starts_with(low.s, low.n, "submodule")) {
@@ -627,7 +1314,11 @@ static void statement(size_t owner, const str* path, const str* text, size_t beg
                 if (tail[0] != ',') ok = 0;
                 if (!separated && !(starts_with(list_, ln, "only") || find_text(tail, tn, "=>") != NPOS)) ok = 0;
             }
-            if (ok) add_need(owner, rest, n);
+            if (ok && preprocessed && macro_stands_for(original.s + (rest - low.s), n, &name)) {
+                add_need(owner, name.s, name.n);
+            } else if (ok) {
+                add_need(owner, rest, n);
+            }
         }
     } else if (starts_with(low.s, low.n, "include")) {
         /* include 'file', read in place in this file's form */
@@ -757,6 +1448,9 @@ static void scan_file(size_t owner, const str* path, int fixed_form, int preproc
     size_t pos = 0;
     int fixed = fixed_form, pending = 0, in_directive = 0, first_record = 1;
     char quote = ' ';
+    conditions cond;
+    cond.n = 0;
+    cond.deeper = 0;
     if (!read_file(path->s, &data)) {
         if (depth == 0) die2("cannot open ", path->s);
         return; /* an include that cannot be read: the compiler will say so */
@@ -775,9 +1469,11 @@ static void scan_file(size_t owner, const str* path, int fixed_form, int preproc
         }
         if (is_directive(&line, fixed)) {
             in_directive = ends_in_backslash(&line);
-            directive(owner, path, &line, fixed, preprocessed, depth);
+            directive(owner, path, &line, fixed, preprocessed, depth, &cond);
             continue;
         }
+        /* a line on a branch that the macros turn off */
+        if (preprocessed && reading(&cond) == 0) continue;
         /* cpp joins a line that ends in a backslash with the next one */
         if (preprocessed) {
             while (ends_in_backslash(&line)) {
@@ -1012,10 +1708,93 @@ static void dump(void) {
     free(text.s);
 }
 
+/* ---- asking the compiler ---- */
+
+/* a source that makes the preprocessor say, for each name nothing here
+ * decides, whether it is a macro and what its text is */
+static void write_probe(void) {
+    str text = copy("", 0);
+    size_t* by_name = sort_index(&asked);
+    size_t k;
+    append_z(&text, "! written by rules_fortran: asks the compiler about the macros that the sources test\n"
+                    "subroutine rules_fortran_probe\n");
+    for (k = 0; k < asked.n; k++) {
+        const str* name = &asked.v[by_name[k]];
+        append_z(&text, "#ifdef ");
+        append(&text, name->s, name->n);
+        append_z(&text, "\ncall rules_fortran_macro(\"");
+        append(&text, name->s, name->n);
+        append_z(&text, "\", ");
+        append(&text, name->s, name->n);
+        append_z(&text, ")\n#else\ncall rules_fortran_no_macro(\"");
+        append(&text, name->s, name->n);
+        append_z(&text, "\")\n#endif\n");
+    }
+    append_z(&text, "end subroutine rules_fortran_probe\n");
+    write_file(&ask_path, &text);
+    free(text.s);
+    free(by_name);
+}
+
+/* the preprocessor's output for that source */
+static void read_answers(void) {
+    str data = {NULL, 0, 0}, line = {NULL, 0, 0}, more = {NULL, 0, 0}, low;
+    size_t pos = 0;
+    if (!read_file(answers_path.s, &data)) die2("cannot open ", answers_path.s);
+    while (next_record(&data, &pos, &line)) {
+        size_t at, open, close, comma, last, n;
+        const char* text;
+        int defined = 1;
+        drop_cr(&line);
+        /* a compiler can break a long line: a trailing & and a leading & */
+        while (len_trim(line.s, line.n) > 0 && line.s[len_trim(line.s, line.n) - 1] == '&') {
+            size_t p;
+            cut(&line, len_trim(line.s, line.n) - 1);
+            if (!next_record(&data, &pos, &more)) break;
+            drop_cr(&more);
+            p = verify(more.s, more.n, " ", 0);
+            if (p != NPOS && more.s[p] == '&') p++;
+            if (p != NPOS) append(&line, more.s + p, more.n - p);
+        }
+        low = copy(line.s, line.n);
+        lower(low.s, low.n);
+        at = find_text(low.s, low.n, "rules_fortran_no_macro");
+        if (at != NPOS) {
+            defined = 0;
+        } else {
+            at = find_text(low.s, low.n, "rules_fortran_macro");
+        }
+        free(low.s);
+        if (at == NPOS) continue;
+        open = find_char(line.s, line.n, '"', at);
+        close = open == NPOS ? NPOS : find_char(line.s, line.n, '"', open + 1);
+        if (close == NPOS || close == open + 1) continue;
+        if (!defined) {
+            set_macro(&answer_macros, line.s + open + 1, close - open - 1, UNDEFINED, "", 0, "", 0, 0);
+            continue;
+        }
+        comma = find_char(line.s, line.n, ',', close);
+        last = line.n;
+        while (last > 0 && line.s[last - 1] != ')') last--;
+        if (comma == NPOS || last == 0 || last - 1 <= comma) continue;
+        n = after(line.s, last - 1, comma + 1, &text);
+        /* its own name back: a macro with arguments, or one the compiler keeps to itself */
+        if (n == close - open - 1 && memcmp(text, line.s + open + 1, n) == 0) {
+            set_macro(&answer_macros, line.s + open + 1, close - open - 1, UNKNOWN, "", 0, "", 0, 0);
+        } else {
+            set_macro(&answer_macros, line.s + open + 1, close - open - 1, DEFINED, text, n, "", 0, 0);
+        }
+    }
+    free(data.s);
+    free(line.s);
+    free(more.s);
+}
+
 int main(int argc, char** argv) {
     size_t n, i;
     if (argc < 2 || argv[1][0] == 0) die2("usage: module_order <params file>", "");
     read_params(argv[1]);
+    if (has_answers) read_answers();
 
     n = srcs.n;
     first_provide = (size_t*)grow(NULL, n * sizeof(size_t));
@@ -1028,9 +1807,14 @@ int main(int argc, char** argv) {
         first_need[i] = need_name.n;
         for (k = 0; k < included.n; k++) free(included.v[k].s);
         included.n = 0;
+        start_source_macros();
         scan_file(i, &srcs.v[i], is_fixed_form(&srcs.v[i]), cpp_everywhere || is_preprocessed(&srcs.v[i]), 0);
         end_provide[i] = provide_name.n;
         end_need[i] = need_name.n;
+    }
+    if (has_ask) {
+        write_probe();
+        return 0;
     }
     if (has_dump) dump();
 

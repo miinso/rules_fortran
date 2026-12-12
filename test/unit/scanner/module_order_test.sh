@@ -158,6 +158,140 @@ done
 sum=$(cat bytes/order bytes/dump bytes/empty.f90 | cksum | tr -s ' \t' ' ')
 [ "$sum" = "2428348865 281" ] || fail "bytes: checksum was $sum"
 
+# the lines of a dump under one source: `needs dir/dump dir/a.F90` prints its N names
+needs() { awk -v s="S $2" '$0 == s {on = 1; next} /^S / {on = 0} on && /^N / {print $2}' "$1" | tr '\n' ' '; }
+provides() { awk -v s="S $2" '$0 == s {on = 1; next} /^S / {on = 0} on && /^P / {print $2}' "$1" | tr '\n' ' '; }
+
+# Scenario: one module with a variant per branch
+# Given two sources that define module impl, one under #ifdef USE_A, one under #ifndef USE_A
+# And the params define USE_A
+# When the scanner runs
+# Then it reports no duplicate, and only the first source provides impl
+mkdir -p variants
+printf '#ifdef USE_A\nmodule impl\nend module\n#endif\n' > variants/a.F90
+printf '#ifndef USE_A\nmodule impl\nend module\n#endif\n' > variants/b.F90
+printf 'module user\n  use impl\nend module\n' > variants/user.F90
+params variants "define USE_A" "src variants/user.F90" "src variants/a.F90" "src variants/b.F90" "dump variants/dump"
+"$scanner" variants/params || fail "variants: scanner failed"
+[ "$(provides variants/dump variants/a.F90)" = "impl " ] || fail "variants: a.F90 provides $(provides variants/dump variants/a.F90)"
+[ "$(provides variants/dump variants/b.F90)" = "" ] || fail "variants: b.F90 provides $(provides variants/dump variants/b.F90)"
+[ "$(text variants/order | sed -n 1p)" = '"variants/a.F90"' ] || fail "variants: first is $(text variants/order | sed -n 1p)"
+
+# Scenario: a source that the compiler does not preprocess
+# Given the same two variants in .f90 sources
+# When the scanner runs
+# Then it reads both, as the compiler would, and reports the duplicate
+mkdir -p lowercase
+printf '#ifdef USE_A\nmodule impl\nend module\n#endif\n' > lowercase/a.f90
+printf '#ifndef USE_A\nmodule impl\nend module\n#endif\n' > lowercase/b.f90
+params lowercase "define USE_A" "src lowercase/a.f90" "src lowercase/b.f90"
+out=$("$scanner" lowercase/params 2>&1) && fail "lowercase: scanner succeeded"
+case "$out" in
+  *"module 'impl' is defined by both"*) ;;
+  *) fail "lowercase: message was: $out" ;;
+esac
+
+# Scenario: conditions with operators, values and other branches
+# Given uses under #if 0, #if defined(A) && !defined(B), #elif VERSION >= 3 and #else
+# And a use under #if AT_LEAST(3), a macro with an argument that the file defines
+# And the params define A and VERSION=3
+# When the scanner runs
+# Then it reads the uses of the branches that those values select, and no other
+mkdir -p expr
+{
+  printf 'module e\n'
+  printf '#if 0\n  use never\n#endif\n'
+  printf '#if defined(A) && !defined(B)\n  use first\n#elif VERSION >= 3\n  use second\n#else\n  use third\n#endif\n'
+  printf '#if defined(B)\n  use not_b\n#elif VERSION >= 3\n  use by_version\n#else\n  use by_else\n#endif\n'
+  printf '#define AT_LEAST(x) (VERSION >= x)\n'
+  printf '#if AT_LEAST(3) && (VERSION * 2 == 6 || 1 / 0)\n  use by_call\n#endif\n'
+  printf '#if !AT_LEAST(3)\n  use not_by_call\n#endif\n'
+  printf '#undef A\n#ifdef A\n  use after_undef\n#endif\n'
+  printf 'end module\n'
+} > expr/e.F90
+params expr "define A" "define VERSION=3" "undefine B" "src expr/e.F90" "dump expr/dump"
+"$scanner" expr/params || fail "expr: scanner failed"
+[ "$(needs expr/dump expr/e.F90)" = "first by_version by_call " ] || fail "expr: needs were $(needs expr/dump expr/e.F90)"
+
+# Scenario: a macro that an included header defines
+# Given a declared header with #define HAVE_FAST behind an include guard, included twice by a source
+# And uses under #ifdef HAVE_FAST and under #ifndef HAVE_FAST
+# And the compiler's answer that the guard is no macro
+# When the scanner runs
+# Then it reads the first use only
+mkdir -p header
+printf '#ifndef CONFIG_H\n#define CONFIG_H\n#define HAVE_FAST 1\n#endif\n' > header/config.h
+printf '#include "config.h"\n#include "config.h"\nmodule h\n#ifdef HAVE_FAST\n  use fast\n#endif\n#ifndef HAVE_FAST\n  use slow\n#endif\nend module\n' > header/h.F90
+printf '      call rules_fortran_no_macro("CONFIG_H")\n' > header/answers
+params header "answers header/answers" "file header/config.h" "src header/h.F90" "dump header/dump"
+"$scanner" header/params || fail "header: scanner failed"
+[ "$(needs header/dump header/h.F90)" = "fast " ] || fail "header: needs were $(needs header/dump header/h.F90)"
+
+# Scenario: a module named through a macro
+# Given `use BACKEND` and `module NAME`, and the params define BACKEND=backend_fast and NAME=Real_Name
+# When the scanner runs
+# Then it reads backend_fast as the use and real_name as the module
+mkdir -p macro
+printf 'module NAME\n  use BACKEND, only: run\nend module\n' > macro/m.F90
+params macro "define BACKEND=backend_fast" "define NAME=Real_Name" "src macro/m.F90" "dump macro/dump"
+"$scanner" macro/params || fail "macro: scanner failed"
+[ "$(needs macro/dump macro/m.F90)" = "backend_fast " ] || fail "macro: needs were $(needs macro/dump macro/m.F90)"
+[ "$(provides macro/dump macro/m.F90)" = "real_name " ] || fail "macro: provides were $(provides macro/dump macro/m.F90)"
+
+# Scenario: a condition that nothing decides
+# Given uses under #ifdef __SOME_COMPILER__ and under its #else
+# And a use under a condition that follows an #include of a file outside the declared ones
+# When the scanner runs with no answers from a compiler
+# Then it reads the uses of every such branch, as it did before it read conditions
+mkdir -p unknown
+{
+  printf 'module u\n'
+  printf '#ifdef __SOME_COMPILER__\n  use one\n#else\n  use other\n#endif\n'
+  printf '#include "not_declared.h"\n'
+  printf '#ifdef FROM_THAT_HEADER\n  use maybe\n#endif\n'
+  printf 'end module\n'
+} > unknown/u.F90
+params unknown "src unknown/u.F90" "dump unknown/dump"
+"$scanner" unknown/params || fail "unknown: scanner failed"
+[ "$(needs unknown/dump unknown/u.F90)" = "one other maybe " ] || fail "unknown: needs were $(needs unknown/dump unknown/u.F90)"
+
+# Scenario: the scanner asks about the names it cannot decide
+# Given sources that test __INTEL_COMPILER, _OPENMP and USE_A, and the params define USE_A
+# When the scanner runs with an `ask` line
+# Then it writes a source that tests __INTEL_COMPILER and _OPENMP, in that order, and not USE_A
+# And it writes no order file
+mkdir -p ask
+printf 'module a\n#ifdef __INTEL_COMPILER\n  use b\n#endif\n#if defined(_OPENMP) && defined(USE_A)\n  use omp_part\n#endif\nend module\n' > ask/a.F90
+printf 'module b\n  use a\nend module\n' > ask/b.F90
+printf 'ask ask/probe.F90\ndefine USE_A\nsrc ask/b.F90\nsrc ask/a.F90\n' > ask/ask_params
+"$scanner" ask/ask_params || fail "ask: scanner failed"
+[ "$(grep -c '^#ifdef' ask/probe.F90)" = 2 ] || fail "ask: probe was $(cat ask/probe.F90)"
+[ "$(grep '^#ifdef' ask/probe.F90 | tr '\n' ' ')" = "#ifdef _OPENMP #ifdef __INTEL_COMPILER " ] || fail "ask: order was $(grep '^#ifdef' ask/probe.F90 | tr '\n' ' ')"
+grep -q 'call rules_fortran_macro("_OPENMP", _OPENMP)' ask/probe.F90 || fail "ask: no line for _OPENMP"
+[ -e ask/order ] && fail "ask: wrote an order file"
+
+# Scenario: the compiler's answers decide the rest
+# Given the same sources, and the answers a compiler gives: __INTEL_COMPILER not defined, _OPENMP defined
+# And the answer for _OPENMP continued over two lines, as flang prints a long line
+# When the scanner runs with an `answers` line
+# Then it reports no cycle, and reads omp_part and not b in the first source
+printf '#line "ask/probe.F90" 1\n      subroutine rules_fortran_probe\n      call rules_fortran_no_macro("__INTEL_COMPILER")\n      call rules_fortran_macro("_OPENMP", 2020&\n     &11)\n      end subroutine\n' > ask/answers
+params ask "answers ask/answers" "define USE_A" "src ask/b.F90" "src ask/a.F90" "dump ask/dump"
+"$scanner" ask/params || fail "answers: scanner failed"
+[ "$(needs ask/dump ask/a.F90)" = "omp_part " ] || fail "answers: needs were $(needs ask/dump ask/a.F90)"
+[ "$(text ask/order)" = "$(printf '%s\n' '"ask/a.F90"' '"ask/b.F90"')" ] || fail "answers: order was $(text ask/order)"
+
+# Scenario: fixed form with a condition
+# Given a fixed-form .F source with a continued use under #ifdef WITH_IO and a use under #else
+# And the params define WITH_IO
+# When the scanner runs
+# Then it reads the continued use only
+mkdir -p fixedcond
+printf '      MODULE F\n#ifdef WITH_IO\n      USE\n     & IO_MOD\n#else\n      USE STUB\n#endif\n      END MODULE\n' > fixedcond/f.F
+params fixedcond "define WITH_IO" "src fixedcond/f.F" "dump fixedcond/dump"
+"$scanner" fixedcond/params || fail "fixedcond: scanner failed"
+[ "$(needs fixedcond/dump fixedcond/f.F)" = "io_mod " ] || fail "fixedcond: needs were $(needs fixedcond/dump fixedcond/f.F)"
+
 if ((failures > 0)); then
   echo "$failures failure(s)" >&2
   exit 1
