@@ -1,0 +1,5 @@
+"""Unit tests for preprocessor conditions in the sources of one target."""
+
+load(":conditions_test.bzl", "conditions_test_suite")
+
+conditions_test_suite(name = "conditions_test")

@@ -1,4 +1,4 @@
-# sources that the module scanner (fortran/private/tools/module_order.f90)
+# sources that the module scanner (fortran/private/tools/module_order.c)
 # has to read the way the compiler does. every library lists its srcs against
 # their dependency order, so a wrong or missed module or use breaks the build
 
@@ -550,16 +550,68 @@ fortran_test(
     deps = [":shadow_tgt"],
 )
 
-# Scenario: the scanner's own errors and limits
-# Given cycles, duplicates and a chain of 3000 modules
-# When the scanner runs on them directly
-# Then it orders the chain without running out of stack, and names the files in its errors
+# Scenario: the scanner on small cases
+# Given the scanner as a program of its own
+# When a script drives it: errors, limits, the order file, the bytes, conditions
+# Then each case passes
+[
+    sh_test(
+        name = "module_order_{}_test".format(language),
+        srcs = ["module_order_test.sh"],
+        args = ["$(rlocationpath //fortran/private/tools:module_order_{})".format(language)],
+        data = [
+            "//fortran/private/tools:module_order_{}".format(language),
+            "@bazel_tools//tools/bash/runfiles",
+        ],
+    )
+    for language in [
+        "c",
+    ]
+]
+
+# the sources of the fixtures above, less the directories whose names need quoting
+filegroup(
+    name = "fixtures",
+    srcs = glob(
+        ["*/**"],
+        exclude = [
+            "blank dir/**",
+            "quote/**",
+        ],
+    ),
+)
+
+_CANDIDATES = [
+    "c=$(rlocationpath //fortran/private/tools:module_order_c)",
+]
+
+_CANDIDATE_DATA = [
+    "//fortran/private/tools:module_order_c",
+    "@bazel_tools//tools/bash/runfiles",
+]
+
+# Scenario: the scanner writes the bytes that the scanner before it wrote
+# Given every fixture directory of this package as one target
+# When the scanner reads it, under three sets of options
+# Then the exit codes, error lines and files have the checksum that the scanner in fortran gave
 sh_test(
-    name = "module_order_test",
-    srcs = ["module_order_test.sh"],
-    args = ["$(rlocationpath //fortran/private/tools:module_order)"],
-    data = [
-        "//fortran/private/tools:module_order",
-        "@bazel_tools//tools/bash/runfiles",
+    name = "scanners_agree_test",
+    srcs = ["scanners_agree_test.sh"],
+    args = _CANDIDATES + [
+        "--",
+        "$(rlocationpaths :fixtures)",
     ],
+    data = _CANDIDATE_DATA + [":fixtures"],
+)
+
+# Scenario: the scanner on one large target
+# Given a generated target of 4000 sources
+# When the scanner orders it
+# Then it succeeds, and the log holds a BENCH line with its time and size
+sh_test(
+    name = "scanner_bench",
+    srcs = ["scanner_bench.sh"],
+    args = _CANDIDATES,
+    data = _CANDIDATE_DATA,
+    tags = ["manual"],
 )
