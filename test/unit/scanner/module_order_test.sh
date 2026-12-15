@@ -281,6 +281,21 @@ params ask "answers ask/answers" "define USE_A" "src ask/b.F90" "src ask/a.F90" 
 [ "$(needs ask/dump ask/a.F90)" = "omp_part " ] || fail "answers: needs were $(needs ask/dump ask/a.F90)"
 [ "$(text ask/order)" = "$(printf '%s\n' '"ask/a.F90"' '"ask/b.F90"')" ] || fail "answers: order was $(text ask/order)"
 
+# Scenario: the scanner asks about a name that follows an include it cannot read
+# Given a source that includes a header outside the declared ones under #ifdef __VENDOR_LIB
+# And a use under #ifdef WITH_PART after that include
+# When the scanner runs with an `ask` line, then with answers that define neither name
+# Then it asks about both names, and with the answers it reads no use
+mkdir -p later
+printf 'module l\n#ifdef __VENDOR_LIB\n#include <vendor_version.h>\n#endif\n#ifdef WITH_PART\n  use part\n#endif\nend module\n' > later/l.F90
+printf 'ask later/probe.F90\nsrc later/l.F90\n' > later/ask_params
+"$scanner" later/ask_params || fail "later: scanner failed on ask"
+[ "$(grep '^#ifdef' later/probe.F90 | tr '\n' ' ')" = "#ifdef WITH_PART #ifdef __VENDOR_LIB " ] || fail "later: asked $(grep '^#ifdef' later/probe.F90 | tr '\n' ' ')"
+printf '      call rules_fortran_no_macro("WITH_PART")\n      call rules_fortran_no_macro("__VENDOR_LIB")\n' > later/answers
+params later "answers later/answers" "src later/l.F90" "dump later/dump"
+"$scanner" later/params || fail "later: scanner failed"
+[ "$(needs later/dump later/l.F90)" = "" ] || fail "later: needs were $(needs later/dump later/l.F90)"
+
 # Scenario: fixed form with a condition
 # Given a fixed-form .F source with a continued use under #ifdef WITH_IO and a use under #else
 # And the params define WITH_IO

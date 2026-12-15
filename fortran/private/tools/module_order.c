@@ -508,15 +508,20 @@ static int lookup(const char* name, size_t n, const macro** found) {
     size_t k;
     *found = m;
     if (m != NULL) return m->kind;
-    if (tainted) return UNKNOWN;
     m = find_macro(&answer_macros, name, n);
-    *found = m;
-    if (m != NULL) return m->kind;
-    for (k = 0; k < asked.n; k++) {
-        if (asked.v[k].n == n && memcmp(asked.v[k].s, name, n) == 0) return UNKNOWN;
+    if (m == NULL) {
+        /* asked also after an #include that was not read: with the answers in
+         * hand that #include can turn out to sit in a branch that is off */
+        for (k = 0; k < asked.n; k++) {
+            if (asked.v[k].n == n && memcmp(asked.v[k].s, name, n) == 0) break;
+        }
+        if (k == asked.n) push(&asked, name, n);
+        return UNKNOWN;
     }
-    push(&asked, name, n);
-    return UNKNOWN;
+    /* the file that was not read could have defined or undefined the name */
+    if (tainted) return UNKNOWN;
+    *found = m;
+    return m->kind;
 }
 
 /* `define name`, `define name=text`: a -D of the target */
