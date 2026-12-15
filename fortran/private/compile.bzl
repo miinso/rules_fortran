@@ -43,11 +43,7 @@ COMPILE_ATTRS = {
         doc = "List of Fortran source files to compile, in any order. Sources may USE modules " +
               "defined by other sources of the same target; the order is worked out from the sources.",
     ),
-}
-
-# the scanner that orders a target's modules. kept out of COMPILE_ATTRS because
-# the scanner is a Fortran program itself, built by a rule that must not depend on it
-MODULE_ORDER_ATTRS = {
+    # the scanner that orders a target's modules
     "_module_order": attr.label(
         default = Label("//fortran/private/tools:module_order"),
         executable = True,
@@ -234,7 +230,7 @@ def _module_pass(ctx, toolchain, srcs, modules_from_deps):
     flags = toolchain.compiler_flags + ctx.attr.copts
     include_dirs = _include_flags(flags) + _include_dirs(ctx, ctx.attr.includes)
 
-    # one `key value` per line, see module_order.f90
+    # one `key value` per line, see module_order.c
     scan_args = ctx.actions.args()
     scan_args.add(order, format = "order %s")
     scan_args.add(empty, format = "empty %s")
@@ -422,10 +418,9 @@ def compile_sources(ctx, toolchain):
     check_defines(srcs, ctx.attr.defines, ctx.attr.copts)
 
     # with several sources, their modules are built first so the sources can
-    # USE each other. a single source has no siblings and skips that (so does
-    # the rule that builds the scanner itself, which has no _module_order)
+    # USE each other. a single source has no siblings and skips that
     shared_modules = None
-    if len(srcs) > 1 and hasattr(ctx.executable, "_module_order"):
+    if len(srcs) > 1:
         shared_modules = _module_pass(ctx, toolchain, srcs, modules_from_deps)
 
         # preorder: the target's own modules are searched before any dep's

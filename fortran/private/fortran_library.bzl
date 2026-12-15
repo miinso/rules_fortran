@@ -13,7 +13,7 @@ This rule:
 load("@rules_cc//cc:find_cc_toolchain.bzl", "find_cc_toolchain")
 load("@rules_cc//cc/common:cc_common.bzl", "cc_common")
 load(":cc_info.bzl", "library_cc_info")
-load(":compile.bzl", "COMPILE_ATTRS", "MODULE_ORDER_ATTRS", "compile_sources")
+load(":compile.bzl", "COMPILE_ATTRS", "compile_sources")
 load(":providers.bzl", "FortranInfo")
 
 def _fortran_library_impl(ctx):
@@ -107,7 +107,7 @@ fortran_library = rule(
             deps = [":math", ":advanced"],
         )
     """,
-    attrs = COMPILE_ATTRS | MODULE_ORDER_ATTRS | {
+    attrs = COMPILE_ATTRS | {
         "alwayslink": attr.bool(
             default = False,
             doc = "If True, every object of this library is linked into any binary that depends on it, " +
