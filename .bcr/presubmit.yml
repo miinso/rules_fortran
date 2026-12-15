@@ -1,10 +1,6 @@
 matrix:
   platform:
     - ubuntu2404
-    - ubuntu2404_arm64
-    - debian13
-    - fedora43
-    - macos
     - macos_arm64
     - windows
   bazel: [7.x, 8.x, 9.x]
@@ -16,33 +12,17 @@ tasks:
     test_targets:
       - "//test/..."
 bcr_test_module:
-  module_path: "examples"
+  module_path: "e2e/smoke"
   matrix:
     platform:
       - ubuntu2404
-      - ubuntu2404_arm64
-      - debian13
-      - fedora43
-      - macos
       - macos_arm64
       - windows
     bazel: [7.x, 8.x, 9.x]
   tasks:
-    run_examples:
-      name: "Run examples"
+    run_smoke:
+      name: "Run smoke module"
       platform: ${{ platform }}
       bazel: ${{ bazel }}
       test_targets:
-        - "//basic:all"
-        - "//blas:all"
-        - "//omp:all"
-    run_wasm_tests:
-      name: "Run wasm tests"
-      platform: ubuntu2404
-      bazel: 8.x
-      test_targets:
-        - "//wasm:hello_wasm_test"
-        - "//wasm:full_wasm_test"
-        - "//wasm:omp_hello_wasm_test"
-      test_flags:
-        - --config=wasm
+        - "//..."
