@@ -501,21 +501,30 @@ static void start_source_macros(void) {
     outer_state = 1;
 }
 
+static void ask(const char* name, size_t n) {
+    size_t k;
+    for (k = 0; k < asked.n; k++) {
+        if (asked.v[k].n == n && memcmp(asked.v[k].s, name, n) == 0) return;
+    }
+    push(&asked, name, n);
+}
+
 /* DEFINED, UNDEFINED or UNKNOWN. a name that nothing decides is noted, so
  * that the compiler can be asked about it */
 static int lookup(const char* name, size_t n, const macro** found) {
     const macro* m = find_macro(&source_macros, name, n);
-    size_t k;
     *found = m;
-    if (m != NULL) return m->kind;
+    if (m != NULL) {
+        /* a #define or #undef on a branch that may be off: with the answers in
+         * hand that branch can turn out to be off, and then the compiler decides */
+        if (m->kind == UNKNOWN && find_macro(&answer_macros, name, n) == NULL) ask(name, n);
+        return m->kind;
+    }
     m = find_macro(&answer_macros, name, n);
     if (m == NULL) {
         /* asked also after an #include that was not read: with the answers in
          * hand that #include can turn out to sit in a branch that is off */
-        for (k = 0; k < asked.n; k++) {
-            if (asked.v[k].n == n && memcmp(asked.v[k].s, name, n) == 0) break;
-        }
-        if (k == asked.n) push(&asked, name, n);
+        ask(name, n);
         return UNKNOWN;
     }
     /* the file that was not read could have defined or undefined the name */
@@ -1193,6 +1202,20 @@ static void directive(size_t owner, const str* path, const str* raw, int fixed, 
         while (n < rn && is_name_char(rest[n])) n++;
         if (n > 0) set_macro(&source_macros, rest, n, state == 1 ? UNDEFINED : UNKNOWN, "", 0, "", 0, 0);
     } else if (equals(word, wn, "include")) {
+        /* `#include NAME`: the file is the text of the macro */
+        str named = {NULL, 0, 0};
+        int step;
+        for (step = 0; preprocessed && step < MAX_EXPANSION_DEPTH && rn > 0 && is_name_start(rest[0]); step++) {
+            const macro* m;
+            size_t n = 0;
+            while (n < rn && is_name_char(rest[n])) n++;
+            if (len_trim(rest, rn) != n) break;
+            m = find_macro(&source_macros, rest, n);
+            if (m == NULL || m->kind != DEFINED || m->has_params) break;
+            /* a copy: the read of the file can move the table */
+            set(&named, m->text.s, m->text.n);
+            rn = after(named.s, named.n, 0, &rest);
+        }
         if (rn >= 3 && (rest[0] == '"' || rest[0] == '<')) {
             close = find_char(rest, rn, rest[0] == '"' ? '"' : '>', 1);
             if (close != NPOS && close >= 2) {
@@ -1204,6 +1227,7 @@ static void directive(size_t owner, const str* path, const str* raw, int fixed, 
         }
         /* a file this did not read can define anything */
         if (preprocessed && !found) tainted = 1;
+        free(named.s);
     }
     free(line.s);
 }
@@ -1476,6 +1500,13 @@ static void scan_file(size_t owner, const str* path, int fixed_form, int preproc
             continue;
         }
         if (is_directive(&line, fixed)) {
+            /* cpp joins a line that ends in a backslash with the next one */
+            while (preprocessed && ends_in_backslash(&line)) {
+                cut(&line, len_trim(line.s, line.n) - 1);
+                if (!next_record(&data, &pos, &more)) break;
+                drop_cr(&more);
+                append(&line, more.s, more.n);
+            }
             in_directive = ends_in_backslash(&line);
             directive(owner, path, &line, fixed, preprocessed, depth, &cond);
             continue;

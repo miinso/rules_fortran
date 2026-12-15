@@ -227,6 +227,18 @@ params header "answers header/answers" "file header/config.h" "src header/h.F90"
 "$scanner" header/params || fail "header: scanner failed"
 [ "$(needs header/dump header/h.F90)" = "fast " ] || fail "header: needs were $(needs header/dump header/h.F90)"
 
+# Scenario: a header named through a macro
+# Given a source with `# include APP_HEADER`, and the params define APP_HEADER="app.h"
+# And that header defines WITH_FAST, and the source has uses under #ifdef WITH_FAST and under its #else
+# When the scanner runs
+# Then it reads the header and the first use only
+mkdir -p named
+printf '#define WITH_FAST\n' > named/app.h
+printf 'module n\n#if defined APP_HEADER\n# include APP_HEADER\n#endif\n#ifdef WITH_FAST\n  use fast\n#else\n  use slow\n#endif\nend module\n' > named/n.F90
+params named 'define APP_HEADER="app.h"' "file named/app.h" "src named/n.F90" "dump named/dump"
+"$scanner" named/params || fail "named: scanner failed"
+[ "$(needs named/dump named/n.F90)" = "fast " ] || fail "named: needs were $(needs named/dump named/n.F90)"
+
 # Scenario: a module named through a macro
 # Given `use BACKEND` and `module NAME`, and the params define BACKEND=backend_fast and NAME=Real_Name
 # When the scanner runs
@@ -295,6 +307,32 @@ printf '      call rules_fortran_no_macro("WITH_PART")\n      call rules_fortran
 params later "answers later/answers" "src later/l.F90" "dump later/dump"
 "$scanner" later/params || fail "later: scanner failed"
 [ "$(needs later/dump later/l.F90)" = "" ] || fail "later: needs were $(needs later/dump later/l.F90)"
+
+# Scenario: a condition over two lines
+# Given a source with `#if defined WITH_A || \` that continues with `defined WITH_B`, and the params define WITH_B
+# And a `#define PICK \` that continues with `fast`, and `use PICK` under that #if, `use slow` under its #else
+# When the scanner runs with answers that leave WITH_A undefined
+# Then it reads the first use only, as `use fast`
+mkdir -p joined
+printf 'module j\n#define PICK \\\n  fast\n#if defined WITH_A || \\\n    defined WITH_B\n  use PICK\n#else\n  use slow\n#endif\nend module\n' > joined/j.F90
+printf '      call rules_fortran_no_macro("WITH_A")\n' > joined/answers
+params joined "define WITH_B" "answers joined/answers" "src joined/j.F90" "dump joined/dump"
+"$scanner" joined/params || fail "joined: scanner failed"
+[ "$(needs joined/dump joined/j.F90)" = "fast " ] || fail "joined: needs were $(needs joined/dump joined/j.F90)"
+
+# Scenario: the scanner asks about a name that a branch it cannot decide defines
+# Given a source with `#define DERIVED` under #ifdef WITH_BASE, and a use under #ifdef DERIVED
+# When the scanner runs with an `ask` line, then with answers that define neither name
+# Then it asks about both names, and with the answers it reads no use
+mkdir -p derived
+printf 'module v\n#ifdef WITH_BASE\n# define DERIVED\n#endif\n#ifdef DERIVED\n  use part\n#endif\nend module\n' > derived/v.F90
+printf 'ask derived/probe.F90\nsrc derived/v.F90\n' > derived/ask_params
+"$scanner" derived/ask_params || fail "derived: scanner failed on ask"
+[ "$(grep '^#ifdef' derived/probe.F90 | tr '\n' ' ')" = "#ifdef DERIVED #ifdef WITH_BASE " ] || fail "derived: asked $(grep '^#ifdef' derived/probe.F90 | tr '\n' ' ')"
+printf '      call rules_fortran_no_macro("DERIVED")\n      call rules_fortran_no_macro("WITH_BASE")\n' > derived/answers
+params derived "answers derived/answers" "src derived/v.F90" "dump derived/dump"
+"$scanner" derived/params || fail "derived: scanner failed"
+[ "$(needs derived/dump derived/v.F90)" = "" ] || fail "derived: needs were $(needs derived/dump derived/v.F90)"
 
 # Scenario: fixed form with a condition
 # Given a fixed-form .F source with a continued use under #ifdef WITH_IO and a use under #else
