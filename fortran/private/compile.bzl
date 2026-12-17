@@ -1,3 +1,6 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Fortran compilation: the attrs and actions every rule with srcs shares."""
 
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
@@ -196,6 +199,83 @@ def _scan_options(flags):
         options.append("cpp")
     return options
 
+def _is_preprocessed(src, copts):
+    """Whether the compiler preprocesses src: by its extension, or every source when copts say so."""
+    return _needs_preprocessing(src) or _cpp_from_copts(copts)
+
+def _add_source_flags(args, toolchain, src, copts, defines):
+    """Adds the flags that decide how the compiler reads one source.
+
+    the compile of a source and the -E run for the scanner both start from
+    these, so both read the source the same way
+    """
+    args.add_all(toolchain.compiler_flags)
+    args.add_all(copts)
+
+    # Free-form or fixed-form
+    if _is_free_form(src):
+        args.add("-ffree-form")
+    else:
+        args.add("-ffixed-form")
+
+    if _is_preprocessed(src, copts):
+        # Add preprocessor enable flag (e.g., -cpp or -fpp)
+        args.add(toolchain.preprocessor_flag)
+
+        # Add toolchain-level preprocessor flags
+        args.add_all(toolchain.preprocessor_flags)
+
+        # Add target-specific preprocessor defines.
+        # sources that are not preprocessed get none (the compiler would ignore
+        # them, as it does in the module pass); check_defines() rejects
+        # a target where that leaves the defines unused
+        args.add_all(defines, format_each = "-D%s")
+
+def _preprocess_for_scan(ctx, toolchain, src):
+    """Runs the compiler's own preprocessor on one source, for the scanner to read.
+
+    which #if branch is on, and what a macro stands for, only the compiler
+    knows for sure. so the scanner reads the compiler's -E output of a
+    preprocessed source, never its own idea of the conditions. the compile
+    itself still reads the source.
+
+    Args:
+        ctx: Rule context
+        toolchain: FortranToolchainInfo provider
+        src: a source File that the compiler preprocesses
+
+    Returns:
+        the File with the -E output
+    """
+    text = ctx.actions.declare_file("{}_module_pass/preprocessed/{}.{}".format(
+        ctx.label.name,
+        _output_stem(ctx, src),
+        src.extension,
+    ))
+    args = ctx.actions.args()
+    _add_source_flags(args, toolchain, src, ctx.attr.copts, ctx.attr.defines)
+    args.add_all(_include_dirs(ctx, ctx.attr.includes), format_each = "-I%s")
+    args.add("-E")
+    args.add(_source_arg(src))
+    args.add("-o", text.path)
+    args.use_param_file("@%s", use_always = True)
+    args.set_param_file_format("shell")
+    ctx.actions.run(
+        executable = toolchain.compiler,
+        arguments = [args],
+        # no modules of the deps: the preprocessor reads none, and the run
+        # then does not wait for them
+        inputs = depset(
+            direct = [src] + ctx.files.hdrs,
+            transitive = [toolchain.all_files],
+        ),
+        outputs = [text],
+        mnemonic = "FortranPreprocess",
+        progress_message = "Preprocessing Fortran {} for the module order".format(src.short_path),
+        toolchain = "@rules_fortran//fortran:toolchain_type",
+    )
+    return text
+
 # a form or preprocessing switch in copts would apply to every source of the
 # one module pass run, while each per-source compile overrides it with the
 # switch for its own extension. dropped, so both steps read a source the same way
@@ -206,9 +286,12 @@ def _module_pass(ctx, toolchain, srcs, modules_from_deps):
 
     Sources of one target may USE each other's modules in any order, which
     only the source text knows. So:
-      1. module_order (a small scanner) reads the srcs and writes the
-         module-defining ones in the order they have to be seen
-      2. one compiler run, semantics only, takes them in that order and
+      1. the compiler preprocesses each source that it would preprocess
+         when compiling (-E), one run per source
+      2. module_order (a small scanner) reads those texts, and the other
+         srcs as they are, and writes the module-defining ones in the
+         order they have to be seen
+      3. one compiler run, semantics only, takes them in that order and
          writes every .mod file into one directory
     The real per-source compiles then all read that directory and run in
     parallel.
@@ -237,14 +320,20 @@ def _module_pass(ctx, toolchain, srcs, modules_from_deps):
     scan_args.add_all(_scan_options(flags), format_each = "option %s")
     scan_args.add_all(include_dirs, format_each = "include %s")
     scan_args.add_all(ctx.files.hdrs, format_each = "file %s")
-    scan_args.add_all(srcs, format_each = "src %s")
+    texts = []
+    for src in srcs:
+        scan_args.add(src, format = "src %s")
+        if _is_preprocessed(src, ctx.attr.copts):
+            text = _preprocess_for_scan(ctx, toolchain, src)
+            scan_args.add(text, format = "text %s")
+            texts.append(text)
     scan_args.use_param_file("%s", use_always = True)
     scan_args.set_param_file_format("multiline")
     ctx.actions.run(
         executable = ctx.executable._module_order,
         arguments = [scan_args],
-        # hdrs too: INCLUDE / #include'd files can define and use modules
-        inputs = srcs + ctx.files.hdrs,
+        # hdrs too: INCLUDE'd files can define and use modules
+        inputs = srcs + texts + ctx.files.hdrs,
         outputs = [order, empty],
         mnemonic = "FortranModuleOrder",
         progress_message = "Ordering Fortran modules of %{label}",
@@ -325,30 +414,8 @@ def compile_fortran(ctx, toolchain, src, modules, copts, defines = [], includes 
     # Build arguments
     args = ctx.actions.args()
 
-    # Compiler flags
-    args.add_all(toolchain.compiler_flags)
-    args.add_all(copts)
-
-    # Free-form or fixed-form
-    if _is_free_form(src):
-        args.add("-ffree-form")
-    else:
-        args.add("-ffixed-form")
-
-    # Preprocessing: by extension, or for every source when copts turn it on
-    if _needs_preprocessing(src) or _cpp_from_copts(copts):
-        # Add preprocessor enable flag (e.g., -cpp or -fpp)
-        args.add(toolchain.preprocessor_flag)
-
-        # Add toolchain-level preprocessor flags
-        args.add_all(toolchain.preprocessor_flags)
-
-        # Add target-specific preprocessor defines.
-        # sources that are not preprocessed get none (the compiler would ignore
-        # them, as it does in the module pass); check_defines() rejects
-        # a target where that leaves the defines unused
-        for define in defines:
-            args.add("-D" + define)
+    # Compiler flags, form and preprocessing
+    _add_source_flags(args, toolchain, src, copts, defines)
 
     # Module output directory - where this compilation writes .mod files
     args.add(toolchain.module_flag_format.format(module_output_dir.path))
