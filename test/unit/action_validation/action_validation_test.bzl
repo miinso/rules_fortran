@@ -1,3 +1,6 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Unit tests for action validation (compiler flags, includes, defines)."""
 
 load("@bazel_skylib//rules:build_test.bzl", "build_test")
@@ -283,6 +286,92 @@ def _test_mod_hdr_is_compile_input(name):
 def _test_mod_hdr_is_compile_input_impl(env, target):
     _compile(env, target).inputs().contains_predicate(matching.file_basename_equals("test.mod"))
 
+# Scenario: the compiler preprocesses a .F90 source once more, for the module order
+# Given a library with a define, a copt, one .F90 source and one .f90 source
+# When Bazel analyzes the library
+# Then the library has one preprocess action, on the .F90 source
+# And that action runs the compiler with -E and without -c
+# And every other flag of that action is a flag of the compile of the same source
+# And the action that orders the modules takes the output of that action
+def _test_preprocessed_source_is_preprocessed_for_the_order(name):
+    util.helper_target(
+        fortran_library,
+        name = name + "_lib",
+        srcs = ["simple.F90", "simple_regular.f90"],
+        copts = ["-O1"],
+        defines = ["USE_MPI"],
+    )
+    analysis_test(
+        name = name,
+        impl = _test_preprocessed_source_is_preprocessed_for_the_order_impl,
+        target = name + "_lib",
+    )
+
+def _test_preprocessed_source_is_preprocessed_for_the_order_impl(env, target):
+    actions = target[TestingAspectInfo].actions
+    preprocesses = [a for a in actions if a.mnemonic == "FortranPreprocess"]
+    env.expect.that_collection(preprocesses, expr = "preprocess actions").has_size(1)
+    if not preprocesses:
+        return
+    argv = preprocesses[0].argv
+    text = preprocesses[0].outputs.to_list()[0]
+    env.expect.that_collection(argv, expr = "argv of the preprocess").contains_at_least([
+        "-E",
+        "-O1",
+        "-DUSE_MPI",
+        _PACKAGE + "/simple.F90",
+    ])
+    env.expect.that_collection(argv, expr = "argv of the preprocess").not_contains("-c")
+
+    compile_argv = [
+        a.argv
+        for a in actions
+        if a.mnemonic == "FortranCompile" and _PACKAGE + "/simple.F90" in a.argv
+    ][0]
+    own = ["-E", "-o", text.path]
+    env.expect.that_collection(
+        [arg for arg in argv[1:] if arg not in own and arg not in compile_argv],
+        expr = "flags of the preprocess that the compile lacks",
+    ).has_size(0)
+
+    orders = [a for a in actions if a.mnemonic == "FortranModuleOrder"]
+    env.expect.that_collection(orders, expr = "order actions").has_size(1)
+    env.expect.that_collection(
+        [f.path for f in orders[0].inputs.to_list()],
+        expr = "inputs of the order action",
+    ).contains(text.path)
+
+# Scenario: a library with nothing to preprocess, or with one source, gets no preprocess action
+# Given a library of two .f90 sources, and a library of one .F90 source
+# When Bazel analyzes each
+# Then neither has a preprocess action
+def _test_no_preprocess_action_without_need(name):
+    util.helper_target(
+        fortran_library,
+        name = name + "_plain_lib",
+        srcs = ["module_a.f90", "module_b.f90"],
+    )
+    util.helper_target(
+        fortran_library,
+        name = name + "_single_lib",
+        srcs = ["simple.F90"],
+    )
+    analysis_test(
+        name = name,
+        impl = _test_no_preprocess_action_without_need_impl,
+        targets = {
+            "plain": name + "_plain_lib",
+            "single": name + "_single_lib",
+        },
+    )
+
+def _test_no_preprocess_action_without_need_impl(env, targets):
+    for target in [targets.plain, targets.single]:
+        env.expect.that_collection(
+            [a for a in target[TestingAspectInfo].actions if a.mnemonic == "FortranPreprocess"],
+            expr = "preprocess actions of " + str(target.label),
+        ).has_size(0)
+
 def action_validation_test_suite(name):
     """Test suite for action validation."""
     _fixtures()
@@ -299,6 +388,8 @@ def action_validation_test_suite(name):
             _test_includes_with_dotdot_fail,
             _test_defines_without_preprocessed_source_fail,
             _test_defines_reach_preprocessed_sources_only,
+            _test_preprocessed_source_is_preprocessed_for_the_order,
+            _test_no_preprocess_action_without_need,
             _test_inc_hdr_is_compile_input,
             _test_mod_hdr_is_compile_input,
         ],

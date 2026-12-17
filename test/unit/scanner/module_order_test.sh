@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
 # runs the module scanner directly on small cases: errors, limits, the order file
 set -uo pipefail
 
@@ -105,6 +107,43 @@ params undeclared "src undeclared/a.f90" "src undeclared/b.f90" "dump undeclared
 "$scanner" undeclared/params || fail "undeclared: scanner failed"
 grep -q "^P hidden" undeclared/dump && fail "undeclared: read an undeclared file"
 grep -q "^P shown" undeclared/dump || fail "undeclared: missed module shown"
+
+# Scenario: a source that comes with the compiler's text
+# Given a source with `use tuned` under #ifdef TUNED and `use plain` under its #else
+# And a `text` line after it that names a file with `use tuned` alone
+# When the scanner runs
+# Then it reads the use of the text, and the order file names the source
+mkdir -p cooked
+printf 'module c\n#ifdef TUNED\n  use tuned\n#else\n  use plain\n#endif\nend module\n' > cooked/c.F90
+printf '# 1 "cooked/c.F90"\nmodule c\n\n  use tuned\n\n\n\nend module\n' > cooked/c.txt
+printf 'module tuned\nend module\n' > cooked/tuned.f90
+params cooked "src cooked/c.F90" "text cooked/c.txt" "src cooked/tuned.f90" "dump cooked/dump"
+"$scanner" cooked/params || fail "cooked: scanner failed"
+[ "$(grep '^N ' cooked/dump | tr '\n' ' ')" = "N tuned " ] || fail "cooked: needs were $(grep '^N ' cooked/dump | tr '\n' ' ')"
+[ "$(text cooked/order | tr '\n' ' ')" = '"cooked/tuned.f90" "cooked/c.F90" ' ] || fail "cooked: order was $(text cooked/order)"
+
+# Scenario: one header with a module, in the text of two sources
+# Given two sources whose texts hold module shk after a line marker that names shared.h
+# And one text has the markers of gfortran, the other those of flang
+# When the scanner runs
+# Then it succeeds, as one file is one definition
+mkdir -p mark
+printf '# 1 "mark/a.F90"\n# 1 "<built-in>"\n# 1 "mark/shared.h" 1\nmodule shk\nend module\n# 2 "mark/a.F90" 2\nmodule a\n  use shk\nend module\n' > mark/a.txt
+printf '#line "./mark/b.F90" 1\n#line "mark/shared.h" 1\n      module shk\n      end module\n#line "./mark/b.F90" 2\n      module b\n      use shk\n      end module\n' > mark/b.txt
+params mark "src mark/a.F90" "text mark/a.txt" "src mark/b.F90" "text mark/b.txt"
+out=$("$scanner" mark/params 2>&1) || fail "mark: scanner failed: $out"
+
+# Scenario: a module of a header and the same module in a source
+# Given the two sources above, and a third whose own text defines module shk
+# When the scanner runs
+# Then it fails and names the header and the third source
+printf '# 1 "mark/c.F90"\nmodule shk\nend module\n' > mark/c.txt
+params mark "src mark/a.F90" "text mark/a.txt" "src mark/b.F90" "text mark/b.txt" "src mark/c.F90" "text mark/c.txt"
+out=$("$scanner" mark/params 2>&1) && fail "mark: scanner succeeded with two definitions"
+case "$out" in
+  *"module 'shk' is defined by both mark/a.F90 (in mark/shared.h) and mark/c.F90"*) ;;
+  *) fail "mark: message was: $out" ;;
+esac
 
 # Scenario: no source defines a module
 # Given two sources with subroutines only
