@@ -1,3 +1,6 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 # sources that the module scanner (fortran/private/tools/module_order.c)
 # has to read the way the compiler does. every library lists its srcs against
 # their dependency order, so a wrong or missed module or use breaks the build
@@ -182,6 +185,76 @@ build_test(
         ":cpp_include",
         ":fragments",
     ],
+)
+
+# Scenario: a use on a branch that is off
+# Given module a_first with `use z_last` under #ifdef WITH_LOOP, and module z_last that uses a_first
+# When Bazel builds the library with WITH_LOOP not defined
+# Then the build succeeds, as the scanner reads the compiler's text and sees no cycle
+fortran_library(
+    name = "use_on_off_branch",
+    srcs = [
+        "offuse/a_first.F90",
+        "offuse/z_last.F90",
+    ],
+    tags = ["manual"],
+)
+
+build_test(
+    name = "use_on_off_branch_test",
+    targets = [":use_on_off_branch"],
+)
+
+# Scenario: a module on a branch that is off
+# Given two sources that each define module backend, one under #ifdef PLAIN, one under #ifndef PLAIN
+# When Bazel builds the library, with and without PLAIN in defines
+# Then both builds succeed, as each has one definition of the module
+fortran_library(
+    name = "module_on_off_branch",
+    srcs = [
+        "offmod/a_plain.F90",
+        "offmod/b_tuned.F90",
+        "offmod/c_user.f90",
+    ],
+    tags = ["manual"],
+)
+
+fortran_library(
+    name = "module_on_off_branch_plain",
+    srcs = [
+        "offmod/a_plain.F90",
+        "offmod/b_tuned.F90",
+        "offmod/c_user.f90",
+    ],
+    defines = ["PLAIN"],
+    tags = ["manual"],
+)
+
+build_test(
+    name = "module_on_off_branch_test",
+    targets = [
+        ":module_on_off_branch",
+        ":module_on_off_branch_plain",
+    ],
+)
+
+# Scenario: a module name that a macro gives
+# Given module a_user with `use BACKEND`, and module z_fast_backend in a source listed after it
+# When Bazel builds the library with BACKEND=z_fast_backend in defines
+# Then the build succeeds, as the order has z_fast_backend before a_user
+fortran_library(
+    name = "module_name_from_macro",
+    srcs = [
+        "macroname/a_user.F90",
+        "macroname/z_fast_backend.f90",
+    ],
+    defines = ["BACKEND=z_fast_backend"],
+    tags = ["manual"],
+)
+
+build_test(
+    name = "module_name_from_macro_test",
+    targets = [":module_name_from_macro"],
 )
 
 # Scenario: a file that includes itself behind an #if guard
@@ -577,6 +650,10 @@ filegroup(
         exclude = [
             "blank dir/**",
             "quote/**",
+            # read through the compiler's text in a build, not as written
+            "macroname/**",
+            "offmod/**",
+            "offuse/**",
         ],
     ),
 )

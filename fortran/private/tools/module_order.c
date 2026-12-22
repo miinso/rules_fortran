@@ -9,6 +9,7 @@
  *     order <path>     the order file to write
  *     empty <path>     the placeholder source to write
  *     src <path>       a source of the target (any order)
+ *     text <path>      the compiler's -E output of the last src, read in its place
  *     file <path>      a declared file that INCLUDE / #include may read (hdrs)
  *     include <dir>    a dir INCLUDE / #include searches, in this order
  *     option openmp                 `!$` lines are code (-fopenmp)
@@ -25,9 +26,11 @@
  * this is a statement scanner, not a parser. it joins continuation lines, skips
  * comments and strings, follows INCLUDE / #include files among the declared
  * files, and reads `module x`, `submodule (p) x` and `use x` at the start of a
- * statement. it does not run the preprocessor: every #if branch is read, so an
- * inactive `use` can add an ordering edge (and with it a false cycle), and an
- * inactive `module` can add a false duplicate.
+ * statement. it does not run the preprocessor. a source that the compiler
+ * preprocesses comes with a `text` line: the rules run the compiler with -E on
+ * it first, so what is read is what the compiler sees. the line markers in that
+ * text (`# 3 "file"`, `#line "file" 3`) tell which file a module came from.
+ * a source read without one has every #if branch read.
  *
  * the output is the same bytes on every platform: files are read and written
  * in binary mode, lines end in \n, text is compared byte by byte with no
@@ -62,7 +65,7 @@ static size_t fixed_line_length = 72;
 static str order_path, empty_path, dump_path;
 static int has_order = 0, has_empty = 0, has_dump = 0;
 
-static list srcs, files, include_dirs, included;
+static list srcs, texts, files, include_dirs, included;
 static size_t* files_sorted;
 
 /* what each source provides and needs. the entries of one source are
@@ -461,7 +464,11 @@ static void read_params(const char* params) {
                    equals(line.s, blank, "include")) {
             path = normalized(value, vn);
             push(line.s[0] == 's' ? &srcs : line.s[0] == 'f' ? &files : &include_dirs, path.s, path.n);
+            if (line.s[0] == 's') push(&texts, "", 0);
             free(path.s);
+        } else if (equals(line.s, blank, "text")) {
+            if (srcs.n == 0) die2("a `text` line needs a `src` line before it", "");
+            set(&texts.v[srcs.n - 1], value, vn);
         } else if (equals(line.s, blank, "option")) {
             set_option(value, vn);
         } else {
@@ -539,6 +546,25 @@ static void directive(size_t owner, const str* path, const str* line, int fixed,
     close = find_char(rest, rn, rest[0] == '"' ? '"' : '>', 1);
     if (close == NPOS || close < 2) return;
     include_file(owner, path, rest + 1, close - 1, rest[0] == '"', fixed, preprocessed, depth);
+}
+
+/* a line marker of a compiler's -E output: `# 3 "file"`, `#line 3 "file"` or
+ * `#line "file" 3`. sets the file that the lines after it came from */
+static int line_marker(const str* line, str* file) {
+    const char* text;
+    size_t hash = find_char(line->s, line->n, '#', 0);
+    size_t tn = after(line->s, line->n, hash + 1, &text), open, close;
+    str path;
+    if (tn == 0 || (!starts_with(text, tn, "line") && (text[0] < '0' || text[0] > '9'))) return 0;
+    open = find_char(text, tn, '"', 0);
+    if (open == NPOS) return 0;
+    close = find_char(text, tn, '"', open + 1);
+    /* not `<built-in>` or `<command-line>` */
+    if (close == NPOS || close == open + 1 || text[open + 1] == '<') return 0;
+    path = normalized(text + open + 1, close - open - 1);
+    set(file, path.s, path.n);
+    free(path.s);
+    return 1;
 }
 
 static int is_procedure_word(const char* name, size_t n) {
@@ -782,11 +808,15 @@ static int read_form_switch(const char* text, size_t n, int fixed) {
 
 static void scan_file(size_t owner, const str* path, int fixed_form, int preprocessed, int depth) {
     str data = {NULL, 0, 0}, line = {NULL, 0, 0}, more = {NULL, 0, 0}, pending_text = {NULL, 0, 0};
+    str origin = {NULL, 0, 0};
     size_t pos = 0;
     int fixed = fixed_form, pending = 0, in_directive = 0, first_record = 1;
+    /* the compiler's -E output of a source: its #include files are in the text */
+    int cooked = depth == 0 && texts.v[owner].n > 0;
+    const char* file = cooked ? texts.v[owner].s : path->s;
     char quote = ' ';
-    if (!read_file(path->s, &data)) {
-        if (depth == 0) die2("cannot open ", path->s);
+    if (!read_file(file, &data)) {
+        if (depth == 0) die2("cannot open ", file);
         return; /* an include that cannot be read: the compiler will say so */
     }
     set(&pending_text, "", 0);
@@ -803,7 +833,11 @@ static void scan_file(size_t owner, const str* path, int fixed_form, int preproc
         }
         if (is_directive(&line, fixed)) {
             in_directive = ends_in_backslash(&line);
-            directive(owner, path, &line, fixed, preprocessed, depth);
+            if (!cooked) {
+                directive(owner, path, &line, fixed, preprocessed, depth);
+            } else if (line_marker(&line, &origin)) {
+                path = &origin;
+            }
             continue;
         }
         /* cpp joins a line that ends in a backslash with the next one */
@@ -888,6 +922,7 @@ static void scan_file(size_t owner, const str* path, int fixed_form, int preproc
     free(line.s);
     free(more.s);
     free(pending_text.s);
+    free(origin.s);
 }
 
 /* ---- ordering ---- */
@@ -1056,7 +1091,9 @@ int main(int argc, char** argv) {
         first_need[i] = need_name.n;
         for (k = 0; k < included.n; k++) free(included.v[k].s);
         included.n = 0;
-        scan_file(i, &srcs.v[i], is_fixed_form(&srcs.v[i]), cpp_everywhere || is_preprocessed(&srcs.v[i]), 0);
+        /* the compiler has joined the backslash lines of a text already */
+        scan_file(i, &srcs.v[i], is_fixed_form(&srcs.v[i]),
+                  texts.v[i].n == 0 && (cpp_everywhere || is_preprocessed(&srcs.v[i])), 0);
         end_provide[i] = provide_name.n;
         end_need[i] = need_name.n;
     }
