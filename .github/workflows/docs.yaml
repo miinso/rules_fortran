@@ -1,3 +1,6 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 name: Deploy Docs
 
 on:
@@ -21,8 +24,6 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    env:
-      USE_BAZEL_VERSION: 8.x
     steps:
       - uses: actions/checkout@v7
 
