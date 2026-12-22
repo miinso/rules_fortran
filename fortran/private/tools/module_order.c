@@ -7,7 +7,6 @@
  * usage: module_order <params file>
  *   the params file holds one `key value` per line:
  *     order <path>     the order file to write
- *     empty <path>     the placeholder source to write
  *     src <path>       a source of the target (any order)
  *     text <path>      the compiler's -E output of the last src, read in its place
  *     file <path>      a declared file that INCLUDE / #include may read (hdrs)
@@ -18,10 +17,12 @@
  *     option cpp                    every source is preprocessed, not only .F/.F90/...
  *     dump <path>      testing only: writes what was read from each source
  *
- * the order file is a compiler response file listing every source that defines
- * a module or submodule, each after the sources whose modules it uses. sources
- * that define no module are left out: nothing needs them compiled first. when
- * no source defines one it lists the placeholder, so it is never empty.
+ * the order file has a `src <path>` line for every source that defines a module
+ * or submodule, each after the sources whose modules it uses. the lines under a
+ * source belong to it: `after <n>` for each of those sources, where n counts the
+ * `src` lines from 0, and `module <name>` for each module it defines. sources
+ * that define no module are left out: nothing needs them compiled first.
+ * module_pass.c reads this file.
  *
  * this is a statement scanner, not a parser. it joins continuation lines, skips
  * comments and strings, follows INCLUDE / #include files among the declared
@@ -62,8 +63,8 @@ typedef struct {
 
 static int openmp = 0, d_lines_as_code = 0, cpp_everywhere = 0;
 static size_t fixed_line_length = 72;
-static str order_path, empty_path, dump_path;
-static int has_order = 0, has_empty = 0, has_dump = 0;
+static str order_path, dump_path;
+static int has_order = 0, has_dump = 0;
 
 static list srcs, texts, files, include_dirs, included;
 static size_t* files_sorted;
@@ -454,9 +455,6 @@ static void read_params(const char* params) {
         if (equals(line.s, blank, "order")) {
             set(&order_path, value, vn);
             has_order = 1;
-        } else if (equals(line.s, blank, "empty")) {
-            set(&empty_path, value, vn);
-            has_empty = 1;
         } else if (equals(line.s, blank, "dump")) {
             set(&dump_path, value, vn);
             has_dump = 1;
@@ -475,7 +473,7 @@ static void read_params(const char* params) {
             die2("unknown params line: ", line.s);
         }
     }
-    if (!has_order || !has_empty) die2("params file needs an `order` and an `empty` line", "");
+    if (!has_order) die2("params file needs an `order` line", "");
     /* sources can be included too */
     for (k = 0; k < srcs.n; k++) push(&files, srcs.v[k].s, srcs.v[k].n);
     files_sorted = sort_index(&files);
@@ -1024,32 +1022,40 @@ static void order_sources(void) {
 
 /* ---- output ---- */
 
-/* a response-file argument: always quoted, so blanks and quotes in a path
- * survive, and never read as an option */
-static void quoted(str* text, const str* path) {
-    size_t k;
-    append(text, "\"", 1);
-    if (path->n > 0 && path->s[0] == '-') append(text, "./", 2);
-    for (k = 0; k < path->n; k++) {
-        if (path->s[k] == '"' || path->s[k] == '\\') append(text, "\\", 1);
-        append(text, path->s + k, 1);
-    }
-    append(text, "\"\n", 2);
-}
-
-static void write_outputs(void) {
-    /* valid code with nothing to warn about, so -pedantic -Werror is fine */
+static void write_order(void) {
     str text = copy("", 0);
-    size_t k;
-    append_z(&text, "! written by rules_fortran: the module pass needs at least one source\n"
-                    "subroutine rules_fortran_module_pass_placeholder\n"
-                    "end subroutine rules_fortran_module_pass_placeholder\n");
-    write_file(&empty_path, &text);
-    cut(&text, 0);
-    if (sorted.n == 0) quoted(&text, &empty_path);
-    for (k = 0; k < sorted.n; k++) quoted(&text, &srcs.v[sorted.v[k]]);
+    char number[32];
+    size_t* place = (size_t*)grow(NULL, srcs.n * sizeof(size_t)); /* source -> its `src` line */
+    size_t* named = (size_t*)grow(NULL, srcs.n * sizeof(size_t)); /* source -> the last one after it */
+    size_t k, i;
+    for (k = 0; k < srcs.n; k++) named[k] = NPOS;
+    for (k = 0; k < sorted.n; k++) {
+        size_t s = sorted.v[k];
+        place[s] = k;
+        append_z(&text, "src ");
+        /* the compiler would read a path that starts with - as an option */
+        if (srcs.v[s].s[0] == '-') append_z(&text, "./");
+        append(&text, srcs.v[s].s, srcs.v[s].n);
+        append_z(&text, "\n");
+        for (i = first_need[s]; i < end_need[s]; i++) {
+            size_t d = provider(&need_name.v[i], s);
+            if (d == NPOS || d == s || named[d] == s) continue;
+            named[d] = s;
+            sprintf(number, "after %lu\n", (unsigned long)place[d]);
+            append_z(&text, number);
+        }
+        for (i = first_provide[s]; i < end_provide[s]; i++) {
+            /* `parent:name` is a submodule: no source can `use` it */
+            if (find_char(provide_name.v[i].s, provide_name.v[i].n, ':', 0) != NPOS) continue;
+            append_z(&text, "module ");
+            append(&text, provide_name.v[i].s, provide_name.v[i].n);
+            append_z(&text, "\n");
+        }
+    }
     write_file(&order_path, &text);
     free(text.s);
+    free(place);
+    free(named);
 }
 
 /* for tests: what was read from each source */
@@ -1102,6 +1108,6 @@ int main(int argc, char** argv) {
     provides_sorted = sort_index(&provide_name);
     check_duplicates();
     order_sources();
-    write_outputs();
+    write_order();
     return 0;
 }

@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
 # runs every scanner candidate over the fixture sources of this package
 #
 # usage: scanners_agree_test.sh name=scanner [name=scanner ...] -- fixture-file ...
@@ -56,7 +58,7 @@ record() {
   err=$("$scanner" params.txt 2>&1 >/dev/null)
   rc=$?
   err=$(printf '%s\n' "$err" | tr -d '\015' | grep 'module_order:' | head -1)
-  for f in order dump empty.f90; do
+  for f in order dump; do
     if [ -f "out/$f" ]; then
       sums="$sums $f=$(cksum < "out/$f" | tr -s ' \t' ' ')"
     else
@@ -71,7 +73,7 @@ record() {
 # And three sets of options: none, openmp with cpp, d lines with 132 columns
 # When each scanner candidate reads it
 # Then all candidates give the same exit code, the same error line and the same files
-# And the whole result has the checksum that the scanner before them gave
+# And the whole result has the checksum that it had before
 : > all_records
 for dir in $(ls fx | sort); do
   srcs=$(find "fx/$dir" -type f \( -name '*.f' -o -name '*.F' -o -name '*.f90' -o -name '*.F90' \) | sort)
@@ -79,7 +81,6 @@ for dir in $(ls fx | sort); do
   for variant in "base" "option openmp|option cpp" "option d-lines-as-code|option fixed-line-length 132"; do
     write_params() {
       echo "order out/order"
-      echo "empty out/empty.f90"
       echo "dump out/dump"
       echo "include fx/$dir"
       for f in $others; do echo "file $f"; done
@@ -103,7 +104,7 @@ done
 total=$(cksum < all_records | tr -s ' \t' ' ')
 echo "records: $(wc -l < all_records | tr -d ' '), checksum: $total"
 if [ -n "${SCANNER_PRINT_RECORDS:-}" ]; then cat all_records; fi
-[ "$total" = "1459655298 9236" ] || fail "the checksum of all records was $total"
+[ "$total" = "1129206050 7204" ] || fail "the checksum of all records was $total"
 
 if ((failures > 0)); then
   echo "$failures failure(s)" >&2

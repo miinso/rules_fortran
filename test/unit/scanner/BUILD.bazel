@@ -667,10 +667,10 @@ _CANDIDATE_DATA = [
     "@bazel_tools//tools/bash/runfiles",
 ]
 
-# Scenario: the scanner writes the bytes that the scanner before it wrote
+# Scenario: the scanner writes the bytes that it wrote before
 # Given every fixture directory of this package as one target
 # When the scanner reads it, under three sets of options
-# Then the exit codes, error lines and files have the checksum that the scanner in fortran gave
+# Then the exit codes, error lines and files have the checksum that they had before
 sh_test(
     name = "scanners_agree_test",
     srcs = ["scanners_agree_test.sh"],

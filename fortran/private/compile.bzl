@@ -52,6 +52,12 @@ COMPILE_ATTRS = {
         executable = True,
         cfg = "exec",
     ),
+    # runs the compiler over them, several at once
+    "_module_pass": attr.label(
+        default = Label("//fortran/private/tools:module_pass"),
+        executable = True,
+        cfg = "exec",
+    ),
 }
 
 def _is_free_form(src):
@@ -281,6 +287,44 @@ def _preprocess_for_scan(ctx, toolchain, src):
 # switch for its own extension. dropped, so both steps read a source the same way
 _PER_SOURCE_SWITCHES = ["-ffixed-form", "-ffree-form", "-nocpp", "-nofpp"]
 
+# how many compiler runs one module pass has at a time, at most. it starts no
+# more than the machine has cores
+_MODULE_PASS_JOBS = 8
+
+# what the local scheduler sets aside for one pass: per run, a core and the 250
+# MB that bazel assumes for any action. bazel 7 and 8 take only a top-level
+# function here, so there is one per job count
+def _cpu_2(_os, _inputs):
+    return {"cpu": 2, "memory": 500}
+
+def _cpu_3(_os, _inputs):
+    return {"cpu": 3, "memory": 750}
+
+def _cpu_4(_os, _inputs):
+    return {"cpu": 4, "memory": 1000}
+
+def _cpu_5(_os, _inputs):
+    return {"cpu": 5, "memory": 1250}
+
+def _cpu_6(_os, _inputs):
+    return {"cpu": 6, "memory": 1500}
+
+def _cpu_7(_os, _inputs):
+    return {"cpu": 7, "memory": 1750}
+
+def _cpu_8(_os, _inputs):
+    return {"cpu": 8, "memory": 2000}
+
+_MODULE_PASS_RESOURCES = {
+    2: _cpu_2,
+    3: _cpu_3,
+    4: _cpu_4,
+    5: _cpu_5,
+    6: _cpu_6,
+    7: _cpu_7,
+    8: _cpu_8,
+}
+
 def _module_pass(ctx, toolchain, srcs, modules_from_deps):
     """Builds the .mod files of all srcs up front, in dependency order.
 
@@ -289,10 +333,10 @@ def _module_pass(ctx, toolchain, srcs, modules_from_deps):
       1. the compiler preprocesses each source that it would preprocess
          when compiling (-E), one run per source
       2. module_order (a small scanner) reads those texts, and the other
-         srcs as they are, and writes the module-defining ones in the
-         order they have to be seen
-      3. one compiler run, semantics only, takes them in that order and
-         writes every .mod file into one directory
+         srcs as they are, and writes down which module-defining ones have
+         to be seen before which
+      3. module_pass runs the compiler on each of them, semantics only, and
+         several at once. every .mod file goes into one directory
     The real per-source compiles then all read that directory and run in
     parallel.
 
@@ -306,8 +350,7 @@ def _module_pass(ctx, toolchain, srcs, modules_from_deps):
         the directory holding every .mod file of this target
     """
     prefix = ctx.label.name + "_module_pass/"
-    order = ctx.actions.declare_file(prefix + "order.params")
-    empty = ctx.actions.declare_file(prefix + "empty.f90")
+    order = ctx.actions.declare_file(prefix + "order")
     module_dir = ctx.actions.declare_directory(prefix + "modules")
 
     flags = toolchain.compiler_flags + ctx.attr.copts
@@ -316,7 +359,6 @@ def _module_pass(ctx, toolchain, srcs, modules_from_deps):
     # one `key value` per line, see module_order.c
     scan_args = ctx.actions.args()
     scan_args.add(order, format = "order %s")
-    scan_args.add(empty, format = "empty %s")
     scan_args.add_all(_scan_options(flags), format_each = "option %s")
     scan_args.add_all(include_dirs, format_each = "include %s")
     scan_args.add_all(ctx.files.hdrs, format_each = "file %s")
@@ -334,18 +376,31 @@ def _module_pass(ctx, toolchain, srcs, modules_from_deps):
         arguments = [scan_args],
         # hdrs too: INCLUDE'd files can define and use modules
         inputs = srcs + texts + ctx.files.hdrs,
-        outputs = [order, empty],
+        outputs = [order],
         mnemonic = "FortranModuleOrder",
         progress_message = "Ordering Fortran modules of %{label}",
         toolchain = None,
     )
 
+    jobs = min(_MODULE_PASS_JOBS, len(srcs))
+    pass_args = ctx.actions.args()
+    pass_args.add_all([order.path, module_dir.path, str(jobs)])
+    pass_args.add_all(
+        modules_from_deps,
+        map_each = _module_search_dir,
+        uniquify = True,
+        expand_directories = False,
+    )
+    pass_args.add_all(include_dirs)
+    pass_args.add("--")
+    pass_args.add(toolchain.compiler)
+
     args = ctx.actions.args()
     args.add_all(toolchain.compiler_flags)
     args.add_all([opt for opt in ctx.attr.copts if opt not in _PER_SOURCE_SWITCHES])
 
-    # no form or preprocessing switches of our own: one run sees every kind
-    # of source, and the compiler picks both from each file's extension
+    # no form or preprocessing switches of our own: every run gets the same
+    # flags, and the compiler picks both from the source's extension
     if _cpp_from_copts(ctx.attr.copts) or [src for src in srcs if _needs_preprocessing(src)]:
         args.add_all(toolchain.preprocessor_flags)
         args.add_all(ctx.attr.defines, format_each = "-D%s")
@@ -368,14 +423,16 @@ def _module_pass(ctx, toolchain, srcs, modules_from_deps):
     args.use_param_file("@%s", use_always = True)
     args.set_param_file_format("shell")
     ctx.actions.run(
-        executable = toolchain.compiler,
-        # the order file is a response file too, read after the flags
-        arguments = [args, "@" + order.path],
+        executable = ctx.executable._module_pass,
+        # each compiler run gets the param file of args, then its source
+        arguments = [pass_args, args],
         inputs = depset(
-            direct = srcs + ctx.files.hdrs + [order, empty],
+            direct = srcs + ctx.files.hdrs + [order],
             transitive = [modules_from_deps, toolchain.all_files],
         ),
+        tools = [toolchain.compiler],
         outputs = [module_dir],
+        resource_set = _MODULE_PASS_RESOURCES[jobs],
         mnemonic = "FortranModules",
         progress_message = "Building Fortran modules of %{label}",
         toolchain = "@rules_fortran//fortran:toolchain_type",

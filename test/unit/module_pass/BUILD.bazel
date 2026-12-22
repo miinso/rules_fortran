@@ -1,0 +1,18 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+
+# Scenario: the module pass on small cases
+# Given module_pass as a program of its own, and a script in the place of the compiler
+# When a script drives it: the order, the runs at one time, errors, arguments
+# Then each case passes
+sh_test(
+    name = "module_pass_test",
+    srcs = ["module_pass_test.sh"],
+    args = ["$(rlocationpath //fortran/private/tools:module_pass)"],
+    data = [
+        "//fortran/private/tools:module_pass",
+        "@bazel_tools//tools/bash/runfiles",
+    ],
+)

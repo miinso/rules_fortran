@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
 # times every scanner candidate on one generated target and prints a table.
 # not a pass/fail test of speed: it fails only if a candidate fails or the
 # candidates disagree
@@ -34,7 +36,6 @@ for ((k = 0; k < 200; k++)); do body+="  real :: v$k = $k.0  ! filler"$'\n'; don
 mkdir -p src
 {
   echo "order order"
-  echo "empty empty.f90"
   echo "dump dump"
   for ((i = sources - 1; i >= 0; i--)); do echo "src src/m$i.f90"; done
 } > params
@@ -55,12 +56,12 @@ for candidate in "$@"; do
   [ -x "$scanner" ] || { echo "scanner not found: $candidate" >&2; exit 1; }
   best=""
   for run in 1 2 3; do
-    rm -f order dump empty.f90
+    rm -f order dump
     took=$({ time "$scanner" params > /dev/null 2>&1; } 2>&1)
     [ -f order ] || { echo "FAIL: $name wrote no order file" >&2; failures=$((failures + 1)); }
     best=$(echo "$took ${best:-999999}" | awk '{print ($1 < $2) ? $1 : $2}')
   done
-  sum=$(cat order dump empty.f90 | cksum | tr -s ' \t' ' ')
+  sum=$(cat order dump | cksum | tr -s ' \t' ' ')
   if [ -z "$reference" ]; then
     reference=$sum
   elif [ "$sum" != "$reference" ]; then
