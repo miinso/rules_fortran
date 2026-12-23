@@ -29,8 +29,7 @@ jobs:
           - macos-15-intel
           - macos-latest
           - windows-latest
-        # 10.* takes the release candidates too. becomes 10.x once 10.0.0 is out
-        bazel: ['8.x', '9.x', '10.*']
+        bazel: ['8.x', '9.x', '10.x']
         include:
           - os: ubuntu-latest
             name: Linux x86_64
@@ -45,7 +44,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     name: ${{ matrix.name }} (Bazel ${{ matrix.bazel }})
     env:
-      USE_BAZEL_VERSION: ${{ matrix.bazel }}
+      # 10.x has no release yet: 10.* takes the candidates too. drop this once
+      # 10.0.0 is out. the job keeps its name, which branch protection asks for
+      USE_BAZEL_VERSION: ${{ matrix.bazel == '10.x' && '10.*' || matrix.bazel }}
       MSYS_NO_PATHCONV: 1
     defaults:
       run:
