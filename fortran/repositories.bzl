@@ -255,11 +255,20 @@ def _macos_sdk_impl(repository_ctx):
     if settings and settings.exists:
         repository_ctx.watch(settings)
 
+    llvm_major = int(llvm_version(repository_ctx.attr.flang_version).partition(".")[0])
     repository_ctx.file("BUILD.bazel", 'exports_files(["sdk.bzl"])\n')
-    repository_ctx.file("sdk.bzl", '"""The macOS SDK found on this host ("" elsewhere)."""\n\nMACOS_SDK = {}\n'.format(repr(sdk)))
+    repository_ctx.file("sdk.bzl", """\"\"\"What the macOS toolchains need to know about this host and its flang.\"\"\"
+
+# "" on other systems
+MACOS_SDK = {sdk}
+
+# flang 20 does not know -mmacosx-version-min=
+FLANG_TAKES_MINIMUM_OS = {takes_minimum_os}
+""".format(sdk = repr(sdk), takes_minimum_os = llvm_major > 20))
 
 _macos_sdk = repository_rule(
     implementation = _macos_sdk_impl,
+    attrs = {"flang_version": attr.string(mandatory = True)},
     doc = "Finds the host's macOS SDK for the mac toolchains. Empty on other hosts.",
     local = True,
 )
@@ -299,4 +308,4 @@ def flang_register_toolchains(
     )
 
     # the host's macos sdk (@flang_macos_sdk//:sdk.bzl)
-    _macos_sdk(name = "{}_macos_sdk".format(name))
+    _macos_sdk(name = "{}_macos_sdk".format(name), flang_version = version)
