@@ -3,7 +3,8 @@
     "maintainers": [
         {
             "name": "Minseo Park",
-            "github": "miinso"
+            "github": "miinso",
+            "github_user_id": 46559594
         }
     ],
     "repository": ["github:miinso/rules_fortran"],

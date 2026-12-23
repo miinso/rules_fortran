@@ -1,16 +1,37 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 name: Release
 on:
   push:
     tags:
-      - "v*.*.*"
+      # no v0.2.0-rc1: whatever matches here becomes a release
+      - "v[0-9]+.[0-9]+.[0-9]+"
 permissions:
   id-token: write
   attestations: write
   contents: write
 jobs:
+  # a second run would put a new archive next to the notes of the old draft, or
+  # write over the notes of a public release
+  first-run:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Stop when the tag has a release or a draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          old=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq '.[] | select(.tag_name == env.GITHUB_REF_NAME) | .html_url')
+          [ -z "$old" ] || { echo "::error::the tag has a release or a draft: $old"; exit 1; }
   release:
+    needs: first-run
     uses: bazel-contrib/.github/.github/workflows/release_ruleset.yaml@v7.7.0
     with:
+      # a published release is final, tag and archive. so look at the draft first,
+      # then publish it by hand
+      draft: true
       prerelease: false
+      # the tests that ci runs too. //... would need stardoc and protobuf
+      bazel_test_command: "bazel test //test/..."
       release_files: rules_fortran-*.tar.gz
       tag_name: ${{ github.ref_name }}
