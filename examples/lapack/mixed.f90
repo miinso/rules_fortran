@@ -1,3 +1,6 @@
+! Copyright 2025-2026 Minseo Park and contributors
+! SPDX-License-Identifier: Apache-2.0
+
 program mixed_precision
     implicit none
     real(4) :: a_s(2,2), x_s(2), b_s(2)
@@ -10,6 +13,7 @@ program mixed_precision
     call sgesv(2, 1, a_s, 2, ipiv, b_s, 2, info)
     x_s = b_s
     print '(A,2F8.4)', 'Single: x =', x_s
+    if (info /= 0 .or. any(abs(x_s - [1.8, 1.4]) > 1e-5)) stop 1
 
     ! Double precision: solve Ax = b
     a_d = reshape([2.0d0, 1.0d0, 1.0d0, 3.0d0], [2,2])
@@ -17,4 +21,5 @@ program mixed_precision
     call dgesv(2, 1, a_d, 2, ipiv, b_d, 2, info)
     x_d = b_d
     print '(A,2F15.10)', 'Double: x =', x_d
+    if (info /= 0 .or. any(abs(x_d - [1.8d0, 1.4d0]) > 1d-10)) stop 1
 end program

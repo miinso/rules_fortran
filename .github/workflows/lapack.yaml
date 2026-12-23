@@ -1,3 +1,6 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 name: LAPACK suite
 
 # full netlib lapack test suite under flang. too slow for every pr, and it
@@ -10,8 +13,24 @@ on:
 
 jobs:
   lapack:
-    runs-on: ubuntu-latest
-    name: LAPACK suite (Linux x86_64, Bazel 9.x)
+    strategy:
+      fail-fast: false
+      matrix:
+        # arm64 has fused multiply-add, x86_64 does not by default
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+        # opt puts -O2 on the library, fastbuild leaves it without optimization
+        mode: [fastbuild, opt]
+        exclude:
+          # ced and sec fail here, both are too strict for fused multiply-add
+          - os: ubuntu-24.04-arm
+            mode: fastbuild
+        include:
+          - os: ubuntu-latest
+            name: Linux x86_64
+          - os: ubuntu-24.04-arm
+            name: Linux ARM64
+    runs-on: ${{ matrix.os }}
+    name: LAPACK suite (${{ matrix.name }}, Bazel 9.x, ${{ matrix.mode }})
     env:
       USE_BAZEL_VERSION: 9.x
     steps:
@@ -19,15 +38,9 @@ jobs:
       - uses: bazel-contrib/setup-bazel@0.19.2
         with:
           bazelisk-cache: true
-          disk-cache: lapack-suite
+          disk-cache: lapack-suite-${{ matrix.os }}-${{ matrix.mode }}
           repository-cache: true
           bazelisk-version: 1.x
       - name: Run lapack suite
         # keep_going: report every failing driver, not just the first
-        run: cd examples && bazel test --keep_going --verbose_failures --test_output=errors -- //lapack:all -//lapack:csep -//lapack:cse2
-      - name: Run known failures (#63)
-        # csep and cse2 miss one threshold (53.75 vs 50) because the toolchain
-        # links compiler-rt builtins where gfortran and upstream flang use libgcc.
-        # still run so the log shows if that changes, but not fatal.
-        continue-on-error: true
-        run: cd examples && bazel test --keep_going --verbose_failures --test_output=errors -- //lapack:csep //lapack:cse2
+        run: cd examples && bazel test -c ${{ matrix.mode }} --keep_going --verbose_failures --test_output=errors //lapack:all

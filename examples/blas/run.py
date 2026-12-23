@@ -23,6 +23,10 @@ with open(input_file, 'r') as f:
     subprocess.run([binary], stdin=f, check=True, text=True)
 
 # Print test results
-if os.path.exists(output_file):
-    with open(output_file, 'r') as f:
-        print(f.read())
+with open(output_file, 'r') as f:
+    results = f.read()
+print(results)
+
+# the level 2 and 3 drivers exit with 0 whatever they find. SUSPECT: a ratio over its limit
+if 'FAILED' in results or 'SUSPECT' in results or 'END OF TESTS' not in results:
+    sys.exit(1)
