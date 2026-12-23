@@ -4,10 +4,11 @@
 /* module_pass: writes the module files of one target, one compiler run per
  * source, several at once.
  *
- * usage: module_pass <order file> <module dir> <jobs> [<other dir>...] -- <compiler> [<arg>...]
+ * usage: module_pass <order file> <module dir> <jobs> <dirs file> -- <compiler> [<arg>...]
  *   the order file comes from module_order.c. each run is
  *   `<compiler> <arg>... <source>`, and the args send its module files to
- *   <module dir>. the compiler finds modules in the other dirs too.
+ *   <module dir>. the dirs file names the other dirs in which the compiler finds
+ *   modules, one per line: they can be too many for a command line on windows.
  *
  * a source starts once every source it comes after is done. a source that
  * fails gets another try when others finished since it started and nothing else
@@ -96,6 +97,11 @@ static char* read_all(const char* path) {
     return text;
 }
 
+static void wait_for(source* s, size_t dep) {
+    s->after = (size_t*)grow(s->after, (s->n_after + 1) * sizeof(size_t));
+    s->after[s->n_after++] = dep;
+}
+
 static void read_order(const char* path, const char* module_dir) {
     char *line = read_all(path), *end;
     char name[32];
@@ -116,11 +122,17 @@ static void read_order(const char* path, const char* module_dir) {
         } else if (strncmp(line, "after ", 6) == 0) {
             size_t dep = (size_t)strtoul(line + 6, NULL, 10);
             if (dep + 1 >= n_sources) die("a source comes after a later one in ", path);
-            s = &sources[n_sources - 1];
-            s->after = (size_t*)grow(s->after, (s->n_after + 1) * sizeof(size_t));
-            s->after[s->n_after++] = dep;
+            wait_for(&sources[n_sources - 1], dep);
         } else if (strncmp(line, "module ", 7) == 0) {
+            size_t k;
             if (n_sources == 0) die("a module without a source in ", path);
+            /* two sources can include one file with a module. the later one waits:
+             * gfortran writes <name>.mod0 and renames it, so two at once would fail */
+            for (k = n_modules; k-- > 0;)
+                if (modules[k].owner != n_sources - 1 && strcmp(modules[k].name, line + 7) == 0) {
+                    wait_for(&sources[n_sources - 1], modules[k].owner);
+                    break;
+                }
             modules = (module*)grow(modules, (n_modules + 1) * sizeof(module));
             modules[n_modules].name = line + 7;
             modules[n_modules].owner = n_sources - 1;
@@ -132,16 +144,22 @@ static void read_order(const char* path, const char* module_dir) {
 }
 
 /* marks the sources of the modules that another dir has too */
-static void mark_early(const char* dir) {
+static void mark_early(const char* dirs_file) {
+    char *dir = read_all(dirs_file), *end;
     size_t k;
-    for (k = 0; k < n_modules; k++) {
-        char *name = join("/", modules[k].name, ".mod"), *path = join(dir, name, "");
-        FILE* f = fopen(path, "rb");
-        free(name);
-        free(path);
-        if (f == NULL) continue;
-        fclose(f);
-        sources[modules[k].owner].early = 1;
+    for (; *dir; dir = end + 1) {
+        end = strchr(dir, '\n');
+        if (end == NULL) die("the last line is cut off in ", dirs_file);
+        *end = 0;
+        for (k = 0; k < n_modules; k++) {
+            char *name = join("/", modules[k].name, ".mod"), *path = join(dir, name, "");
+            FILE* f = fopen(path, "rb");
+            free(name);
+            free(path);
+            if (f == NULL) continue;
+            fclose(f);
+            sources[modules[k].owner].early = 1;
+        }
     }
 }
 
@@ -187,6 +205,11 @@ static char* quoted(const char* arg) {
     return out;
 }
 
+/* another program (a virus scanner, a child of the compiler) may still hold a log
+ * that was just written, and windows then does not open or remove it. each of these
+ * steps waits five seconds for that to end */
+enum { HELD_TRIES = 100, HELD_PAUSE = 50 };
+
 static process start(char** argv, const char* log) {
     SECURITY_ATTRIBUTES inherit;
     STARTUPINFOA info;
@@ -207,8 +230,13 @@ static process start(char** argv, const char* log) {
     inherit.nLength = sizeof inherit;
     inherit.lpSecurityDescriptor = NULL;
     inherit.bInheritHandle = TRUE;
-    out = CreateFileA(log, GENERIC_WRITE, FILE_SHARE_READ, &inherit, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (out == INVALID_HANDLE_VALUE) die("cannot write ", log);
+    /* a second try takes the log of the first one, which can still be in use */
+    for (k = 0;; k++) {
+        out = CreateFileA(log, GENERIC_WRITE, FILE_SHARE_READ, &inherit, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+        if (out != INVALID_HANDLE_VALUE) break;
+        if (GetLastError() != ERROR_SHARING_VIOLATION || k == HELD_TRIES) die("cannot write ", log);
+        Sleep(HELD_PAUSE);
+    }
     memset(&info, 0, sizeof info);
     info.cb = sizeof info;
     info.dwFlags = STARTF_USESTDHANDLES;
@@ -229,6 +257,22 @@ static size_t wait_any(process* running, size_t n, int* ok) {
     CloseHandle(running[which]);
     *ok = code == 0;
     return which;
+}
+
+static FILE* opened(const char* path) {
+    FILE* f;
+    int tries;
+    for (tries = 0; (f = fopen(path, "rb")) == NULL && tries < HELD_TRIES; tries++) Sleep(HELD_PAUSE);
+    return f;
+}
+
+static int removed(const char* path) {
+    int tries;
+    for (tries = 0; remove(path) != 0; tries++) {
+        if (tries == HELD_TRIES) return 0;
+        Sleep(HELD_PAUSE);
+    }
+    return 1;
 }
 
 #else
@@ -271,6 +315,10 @@ static size_t wait_any(process* running, size_t n, int* ok) {
     }
 }
 
+static FILE* opened(const char* path) { return fopen(path, "rb"); }
+
+static int removed(const char* path) { return remove(path) == 0; }
+
 #endif
 
 /* ---- the pass ---- */
@@ -283,35 +331,38 @@ static int can_start(const source* s) {
     return 1;
 }
 
-/* prints and removes what the compiler wrote for each source */
+/* prints what the compiler wrote for each source that ran, then removes the files:
+ * one that stays must not hide the text of a later one */
 static void print_logs(void) {
     size_t k, n;
     char part[4096];
     for (k = 0; k < n_sources; k++) {
-        FILE* f = fopen(sources[k].log, "rb");
-        if (f == NULL) continue; /* it never ran */
+        FILE* f;
+        if (sources[k].state == WAITING) continue; /* it never ran */
+        f = opened(sources[k].log);
+        if (f == NULL) die("cannot read ", sources[k].log);
         while ((n = fread(part, 1, sizeof part, f)) > 0) fwrite(part, 1, n, stderr);
         fclose(f);
-        if (remove(sources[k].log) != 0) die("cannot remove ", sources[k].log);
     }
+    for (k = 0; k < n_sources; k++)
+        if (sources[k].state != WAITING && !removed(sources[k].log)) die("cannot remove ", sources[k].log);
 }
 
 int main(int argc, char** argv) {
     process running[MAX_JOBS];
     size_t owner[MAX_JOBS]; /* running process -> its source */
     size_t n_running = 0, jobs, k;
-    int dash = 4, again = 1, early = 1;
+    int dash = 5, again = 1, early = 1;
 
-    while (dash < argc && strcmp(argv[dash], "--") != 0) dash++;
-    if (dash + 1 >= argc)
-        die("usage: module_pass <order file> <module dir> <jobs> [<other dir>...] -- <compiler> [<arg>...]", "");
+    if (dash + 1 >= argc || strcmp(argv[dash], "--") != 0)
+        die("usage: module_pass <order file> <module dir> <jobs> <dirs file> -- <compiler> [<arg>...]", "");
     read_order(argv[1], argv[2]);
 
     jobs = (size_t)strtoul(argv[3], NULL, 10);
     if (jobs > cores()) jobs = cores();
     if (jobs > MAX_JOBS) jobs = MAX_JOBS;
     if (jobs < 1) jobs = 1;
-    for (k = 4; k < (size_t)dash; k++) mark_early(argv[k]);
+    mark_early(argv[4]);
     mark_needs_of_early();
 
     /* argv after the dash is the command. each source takes the place of the

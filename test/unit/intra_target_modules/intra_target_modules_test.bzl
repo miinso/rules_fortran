@@ -1,5 +1,9 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Unit tests for sources of one target that use each other's modules."""
 
+load("@bazel_skylib//rules:copy_file.bzl", "copy_file")
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test", "test_suite")
 load("@rules_testing//lib:util.bzl", "TestingAspectInfo", "util")
 load("//fortran:defs.bzl", "FortranInfo", "fortran_library", "fortran_test")
@@ -80,6 +84,45 @@ def _test_mixed_source_forms_use_each_other(name):
         defines = ["SCALE=3"],
     )
 
+# Scenario: source names beyond ASCII
+# Given the sources of the scenario above under Korean names, two of them of the same length
+# When Bazel builds and runs the test
+# Then the test passes
+def _test_source_names_beyond_ascii(name):
+    names = {
+        "mixed_main.f90": "계산.f90",
+        "legacy.f": "옛날.f",
+        "scaled.F90": "크기.F90",
+        "types.f90": "출력.f90",
+    }
+    for src, korean in names.items():
+        copy_file(
+            name = "{}_{}".format(name, src),
+            src = src,
+            out = "{}_srcs/{}".format(name, korean),
+        )
+    fortran_test(
+        name = name,
+        srcs = ["{}_{}".format(name, src) for src in names],
+        defines = ["SCALE=3"],
+    )
+
+# Scenario: more directories than a Windows command line holds
+# Given a test with four sources and 1000 include directories
+# When Bazel builds and runs the test
+# Then the test passes
+def _test_more_directories_than_a_command_line_holds(name):
+    fortran_test(
+        name = name,
+        srcs = [
+            "main.f90",
+            "solver_sub.f90",
+            "solver.f90",
+            "types.f90",
+        ],
+        includes = ["a_directory_that_need_not_exist_{}".format(k) for k in range(1000)],
+    )
+
 # Scenario: a library builds its modules once, up front
 # Given a library with three sources
 # When Bazel analyzes the library
@@ -124,6 +167,8 @@ def intra_target_modules_test_suite(name):
             _test_library_sources_use_each_other,
             _test_program_and_modules_in_one_target,
             _test_mixed_source_forms_use_each_other,
+            _test_source_names_beyond_ascii,
+            _test_more_directories_than_a_command_line_holds,
             _test_three_sources_get_one_module_pass,
             _test_one_source_gets_no_module_pass,
         ],

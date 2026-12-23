@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
 
 # Scenario: a toolchain for one target platform alone fetches no flang
 # Given a root module whose only fortran toolchain targets a platform of its own
@@ -15,7 +17,8 @@
 #
 # Scenario: the system gfortran builds and runs the project
 # Given a linux host with /usr/bin/gfortran
-# When Bazel builds and tests the same project
+# And a compiler script in the root package, so its path has no slash
+# When Bazel builds and tests the same project, a library of two sources included
 # Then the test passes
 
 set -euo pipefail
@@ -29,17 +32,19 @@ cat >> MODULE.bazel << 'EOF'
 register_toolchains("//toolchains:board_toolchain")
 EOF
 
-cat > toolchains/gfortran.sh << 'EOF'
+cat > gfortran.sh << 'EOF'
 #!/bin/sh
 exec /usr/bin/gfortran "$@"
 EOF
+
+echo 'exports_files(["gfortran.sh"])' > BUILD.bazel
 
 cat > toolchains/ar.sh << 'EOF'
 #!/bin/sh
 exec /usr/bin/ar "$@"
 EOF
 
-chmod +x toolchains/gfortran.sh toolchains/ar.sh
+chmod +x gfortran.sh toolchains/ar.sh
 
 # no constraints: this toolchain matches every target and execution platform,
 # so the check below holds on every ci host
@@ -49,8 +54,8 @@ load("@rules_fortran//fortran:toolchain.bzl", "fortran_toolchain")
 fortran_toolchain(
     name = "gfortran",
     archiver = "ar.sh",
-    compiler = "gfortran.sh",
-    linker = "gfortran.sh",
+    compiler = "//:gfortran.sh",
+    linker = "//:gfortran.sh",
 )
 
 toolchain(
@@ -175,7 +180,7 @@ board=(--platforms=//toolchains:board_platform)
 bazel build --nobuild "${board[@]}" //app:pair --verbose_failures
 # into a variable first: grep -q would close the pipe on its first match
 actions="$(bazel aquery "${board[@]}" 'mnemonic("FortranCompile", //app:pair)')"
-if ! grep -q "toolchains/gfortran.sh" <<< "$actions"; then
+if ! grep -q "gfortran.sh" <<< "$actions"; then
   echo "FAIL: the compile action for the board does not use the root toolchain" >&2
   exit 1
 fi
@@ -190,7 +195,7 @@ EOF
 bazel build --nobuild //... --verbose_failures
 
 # the compile action runs the root compiler
-if ! bazel aquery 'mnemonic("FortranCompile", //app:arithmetic)' | grep -q "toolchains/gfortran.sh"; then
+if ! bazel aquery 'mnemonic("FortranCompile", //app:arithmetic)' | grep -q "gfortran.sh"; then
   echo "FAIL: the compile action does not use the root toolchain" >&2
   exit 1
 fi

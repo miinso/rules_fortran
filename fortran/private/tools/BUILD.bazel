@@ -5,6 +5,26 @@
 
 load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
 
+# bazel writes paths in utf-8. a windows program reads them in the code page of
+# the machine, unless its manifest asks for utf-8
+_UTF_8_INPUTS = select({
+    "@rules_cc//cc/compiler:clang-cl": ["utf_8.manifest"],
+    "@rules_cc//cc/compiler:msvc-cl": ["utf_8.manifest"],
+    "//conditions:default": [],
+})
+
+_UTF_8_LINKOPTS = select({
+    "@rules_cc//cc/compiler:clang-cl": [
+        "/MANIFEST:EMBED",
+        "/MANIFESTINPUT:$(location utf_8.manifest)",
+    ],
+    "@rules_cc//cc/compiler:msvc-cl": [
+        "/MANIFEST:EMBED",
+        "/MANIFESTINPUT:$(location utf_8.manifest)",
+    ],
+    "//conditions:default": [],
+})
+
 # orders the module-defining sources of a target
 alias(
     name = "module_order",
@@ -15,6 +35,8 @@ alias(
 cc_binary(
     name = "module_order_c",
     srcs = ["module_order.c"],
+    additional_linker_inputs = _UTF_8_INPUTS,
+    linkopts = _UTF_8_LINKOPTS,
     visibility = ["//visibility:public"],
 )
 
@@ -22,6 +44,8 @@ cc_binary(
 cc_binary(
     name = "module_pass",
     srcs = ["module_pass.c"],
+    additional_linker_inputs = _UTF_8_INPUTS,
+    linkopts = _UTF_8_LINKOPTS,
     visibility = ["//visibility:public"],
 )
 

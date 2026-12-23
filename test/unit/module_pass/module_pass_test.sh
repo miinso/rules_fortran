@@ -38,11 +38,15 @@ need() { [ -f "$out/$1.mod" ] || { echo "$src: cannot find module $1"; exit 1; }
 . "./$src"
 EOF
 
+: > no_dirs
+
 # run <case> <jobs> [<other dir>...]: the pass over <case>/order, modules in <case>/out
 run() {
   local dir=$1 jobs=$2; shift 2
   rm -rf "$dir/out"; mkdir -p "$dir/out"
-  "$pass" "$dir/order" "$dir/out" "$jobs" "$@" -- "$shell" cc.sh "$dir/out" > "$dir/log" 2>&1
+  : > "$dir/dirs"
+  [ $# -eq 0 ] || printf '%s\n' "$@" > "$dir/dirs"
+  "$pass" "$dir/order" "$dir/out" "$jobs" "$dir/dirs" -- "$shell" cc.sh "$dir/out" > "$dir/log" 2>&1
 }
 
 # Scenario: a source starts after the sources whose modules it uses
@@ -153,6 +157,41 @@ run wrong 8 && fail "wrong: succeeded"
 [ "$(tr -d '\r' < wrong/log)" = "$(printf '%s\n' "error one" "error two" "warning three")" ] || fail "wrong: printed $(cat wrong/log)"
 [ -z "$(ls wrong/out | grep -v 'c.mod')" ] || fail "wrong: left $(ls wrong/out)"
 
+# Scenario: a file that is still in use after the compiler ended
+# Given a source whose compiler leaves a process behind, which prints one more line a second later
+# When the pass runs
+# Then it succeeds, and leaves the module file alone
+mkdir -p held
+printf '(sleep 1; echo late) & echo > "$out/held.mod"\n' > held/s
+printf '%s\n' "src held/s" "module held" > held/order
+run held 1 || fail "held: failed: $(cat held/log)"
+[ "$(ls held/out)" = "held.mod" ] || fail "held: left $(ls held/out)"
+
+# Scenario: a second try while the output of the first one is still in use
+# Given a source with an error, whose compiler leaves a process behind that prints one more line a second later
+# And a second source that ends after the first one, so the pass tries the first one again
+# When the pass runs both at a time
+# Then it fails, and prints the error
+mkdir -p again
+printf '(sleep 1; echo late) & echo "error in a"; exit 1\n' > again/a
+printf 'sleep 0.3; echo > "$out/b.mod"\n' > again/b
+printf '%s\n' "src again/a" "module a" "src again/b" "module b" > again/order
+run again 2 && fail "again: succeeded"
+grep -q "error in a" again/log || fail "again: printed $(cat again/log)"
+[ "$(ls again/out)" = "b.mod" ] || fail "again: left $(ls again/out)"
+
+# Scenario: two sources that hold one module
+# Given two sources that include one file with a module, each of which leaves a note when the other one runs
+# When the pass runs with up to 2 at a time
+# Then it succeeds, and no source left a note
+mkdir -p shared
+for k in a b; do
+  printf 'mkdir shared/lock 2> /dev/null || echo > shared/note; sleep 0.3; rmdir shared/lock 2> /dev/null; echo %s > "$out/same.mod"\n' "$k" > "shared/$k"
+done
+printf '%s\n' "src shared/a" "module same" "src shared/b" "module same" "module b" > shared/order
+run shared 2 || fail "shared: failed: $(cat shared/log)"
+[ ! -e shared/note ] || fail "shared: both wrote the module at once"
+
 # Scenario: arguments with blanks, quotes and backslashes
 # Given a source whose path holds a blank
 # And compiler arguments with a blank, with double quotes and with a backslash at the end
@@ -161,7 +200,7 @@ run wrong 8 && fail "wrong: succeeded"
 mkdir -p "args/a dir" args/out
 printf 'src %s\n' "args/a dir/s" > args/order
 printf 'printf "%%s\\n" "$@"\n' > args/show.sh
-"$pass" args/order args/out 2 -- "$shell" args/show.sh 'two words' 'say "hi"' 'end\' 'q\"' '' last > args/log 2>&1 || fail "args: failed: $(cat args/log)"
+"$pass" args/order args/out 2 no_dirs -- "$shell" args/show.sh 'two words' 'say "hi"' 'end\' 'q\"' '' last > args/log 2>&1 || fail "args: failed: $(cat args/log)"
 [ "$(tr -d '\r' < args/log)" = "$(printf '%s\n' 'two words' 'say "hi"' 'end\' 'q\"' '' last 'args/a dir/s')" ] || fail "args: got $(cat args/log)"
 
 # Scenario: no source defines a module
@@ -170,14 +209,14 @@ printf 'printf "%%s\\n" "$@"\n' > args/show.sh
 # Then it succeeds and starts no compiler
 mkdir -p none
 : > none/order
-"$pass" none/order none 8 -- no_such_compiler || fail "none: failed"
+"$pass" none/order none 8 no_dirs -- no_such_compiler || fail "none: failed"
 
 # Scenario: a compiler that is not there
 # Given one source and a compiler path that no file has
 # When the pass runs
 # Then it fails and names the compiler
 printf 'src none/s\n' > none/order
-out=$("$pass" none/order none 8 -- none/no_such_compiler 2>&1) && fail "missing: succeeded"
+out=$("$pass" none/order none 8 no_dirs -- none/no_such_compiler 2>&1) && fail "missing: succeeded"
 case "$out" in
   *no_such_compiler*) ;;
   *) fail "missing: message was: $out" ;;

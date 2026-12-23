@@ -220,7 +220,9 @@ static void drop_cr(str* line) {
     if (line->n > 0 && line->s[line->n - 1] == '\r') cut(line, line->n - 1);
 }
 
-/* tabs, stray carriage returns, form feeds and non-breaking spaces are blanks */
+/* tabs, stray carriage returns, form feeds and non-breaking spaces are blanks. a
+ * non-breaking space is C2 A0 in utf-8 and A0 in latin-1. the A0 inside of another
+ * utf-8 character is not one: include files can have such names */
 static void blank_out(str* line) {
     size_t k;
     for (k = 0; k < line->n; k++) {
@@ -228,8 +230,9 @@ static void blank_out(str* line) {
         if (c == 9 || c == 12 || c == 13) {
             line->s[k] = ' ';
         } else if (c == 160) {
-            line->s[k] = ' ';
-            if (k > 0 && (unsigned char)line->s[k - 1] == 194) line->s[k - 1] = ' ';
+            unsigned char before = k > 0 ? (unsigned char)line->s[k - 1] : ' ';
+            if (before == 194) line->s[k - 1] = ' ';
+            if (before == 194 || before < 128) line->s[k] = ' ';
         }
     }
 }
