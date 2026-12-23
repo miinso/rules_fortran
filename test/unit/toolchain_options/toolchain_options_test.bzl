@@ -1,3 +1,6 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Unit tests for fortran_toolchain options, using toolchains whose tools are never run."""
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test", "test_suite")
@@ -67,6 +70,10 @@ def _compile_line_has_mode_flags(env, target):
     compile_line.contains_at_least(env.ctx.attr.present)
     for flag in env.ctx.attr.absent:
         compile_line.not_contains(flag)
+
+def _target_flag_comes_last(env, target):
+    compile_line = env.expect.that_target(target).action_named("FortranCompile").argv()
+    compile_line.contains_at_least(["-custom-opt", "-custom-compile", "-O0"]).in_order()
 
 def _mode_flags_test(name, mode, present, absent, toolchain_settings = None):
     """analyzes the shared library in a compilation mode and checks its compile line.
@@ -174,6 +181,25 @@ def _test_dbg_adds_debug_flag(name):
 def _test_opt_adds_optimization_flag(name):
     _mode_flags_test(name, "opt", present = ["-O2"], absent = ["-g"])
 
+# Scenario: a target has the last word on its flags
+# Given a toolchain with opt_compiler_flags and compiler_flags
+# And a library with -O0 in its copts
+# When Bazel analyzes the library in opt mode under that toolchain
+# Then the compile line has the opt flags, then the compiler flags, and -O0 after both
+def _test_copts_come_after_mode_flags(name):
+    util.helper_target(
+        fortran_library,
+        name = name + "_lib",
+        srcs = ["dep.f90"],
+        copts = ["-O0"],
+    )
+    analysis_test(
+        name = name,
+        impl = _target_flag_comes_last,
+        target = name + "_lib",
+        config_settings = {"//command_line_option:compilation_mode": "opt"} | _WITH_CUSTOM_TOOLCHAIN,
+    )
+
 # Scenario: a toolchain sets its own opt flags
 # Given a toolchain with opt_compiler_flags and dbg_compiler_flags
 # When Bazel analyzes a library in opt mode under that toolchain
@@ -218,6 +244,7 @@ def toolchain_options_test_suite(name):
             _test_fastbuild_adds_no_mode_flags,
             _test_dbg_adds_debug_flag,
             _test_opt_adds_optimization_flag,
+            _test_copts_come_after_mode_flags,
             _test_toolchain_opt_flags_replace_default,
             _test_toolchain_dbg_flags_replace_default,
         ],

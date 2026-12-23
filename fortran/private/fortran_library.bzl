@@ -1,3 +1,6 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Compiles Fortran sources into a static library.
 
 NOTE: Fortran sources that define a MODULE produce `*.mod` files (interface metadata).
@@ -120,7 +123,8 @@ fortran_library = rule(
             doc = "Files needed at run time. Added to the runfiles of every binary or test that links this library.",
         ),
         "linkopts": attr.string_list(
-            doc = "Additional linker options (propagated to binaries).",
+            doc = "Additional linker options (propagated to binaries). " +
+                  "One entry is one argument: it is not split at blanks, and its quotes stay.",
         ),
         # https://bazel.build/versions/8.4.0/configure/integrate-cpp
         "_cc_toolchain": attr.label(

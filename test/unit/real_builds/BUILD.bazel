@@ -1,3 +1,6 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Tests that compile, link and run, for behavior analysis tests cannot see."""
 
 load("@bazel_skylib//rules:write_file.bzl", "write_file")
@@ -15,6 +18,16 @@ fortran_test(
     name = "defines_reach_preprocessor_test",
     srcs = ["preprocessed.F90"],
     defines = ["EXPECTED_DEFINE"],
+)
+
+# Scenario: a define keeps its quotes and blanks
+# Given a define whose value is a string of two words
+# When Bazel builds and runs the test
+# Then the program sees the string as the BUILD file has it
+fortran_test(
+    name = "define_keeps_quotes_and_blanks_test",
+    srcs = ["string_define.F90"],
+    defines = ['GREETING="two words"'],
 )
 
 # Scenario: a generated source compiles
