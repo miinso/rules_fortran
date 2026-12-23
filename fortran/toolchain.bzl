@@ -1,3 +1,6 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Fortran toolchain definitions."""
 
 load("@bazel_tools//tools/cpp:toolchain_utils.bzl", "find_cpp_toolchain")
@@ -5,6 +8,7 @@ load("@rules_cc//cc:action_names.bzl", "ACTION_NAMES")
 load("@rules_cc//cc/common:cc_common.bzl", "cc_common")
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
 load("//fortran/private:macos.bzl", "macos_min_os_flags")
+load("//fortran/private:msvc.bzl", "msvc_toolset_env")
 load("//fortran/private:providers.bzl", "FortranToolchainInfo")
 
 def _make_runtime_ccinfo(ctx, cc_toolchain, feature_configuration, runtime_libs):
@@ -87,6 +91,15 @@ def _cc_macos_min_os_flags(ctx, cc_toolchain, feature_configuration):
     )
     return macos_min_os_flags(argv)
 
+def _cc_link_env(feature_configuration):
+    """the environment that the cc toolchain gives to a c++ link."""
+    return cc_common.get_environment_variables(
+        feature_configuration = feature_configuration,
+        action_name = ACTION_NAMES.cpp_link_executable,
+        # not create_link_variables: that fails a build with --fdo_instrument
+        variables = cc_common.empty_variables(),
+    )
+
 def _fortran_toolchain_impl(ctx):
     # Collect runtime library files from dependencies
     runtime_lib_files = []
@@ -125,6 +138,7 @@ def _fortran_toolchain_impl(ctx):
         archiver = ctx.file.archiver,
         compiler_flags = min_os + mode_flags + ctx.attr.compiler_flags,
         linker_flags = min_os + ctx.attr.linker_flags,
+        linker_env = msvc_toolset_env(_cc_link_env(feature_configuration)),
         preprocessor_flag = ctx.attr.preprocessor_flag,
         preprocessor_flags = ctx.attr.preprocessor_flags,
         module_flag_format = ctx.attr.module_flag_format,
