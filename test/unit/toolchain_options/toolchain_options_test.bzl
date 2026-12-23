@@ -1,3 +1,6 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Unit tests for fortran_toolchain options, using toolchains whose tools are never run."""
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test", "test_suite")
@@ -53,6 +56,9 @@ def _compile_line_uses_toolchain_settings(env, target):
     compile_line.not_contains("-cpp")
     compile_line.contains_predicate(matching.str_startswith("-module="))
     compile_line.not_contains_predicate(matching.str_startswith("-J"))
+
+def _library_analyzes(env, target):
+    env.expect.that_target(target).action_named("FortranCompile")
 
 def _link_line_has_toolchain_flag(env, target):
     env.expect.that_target(target).action_named("FortranLink").argv().contains("-custom-link")
@@ -202,6 +208,24 @@ def _test_toolchain_dbg_flags_replace_default(name):
         toolchain_settings = _WITH_CUSTOM_TOOLCHAIN,
     )
 
+# Scenario: a c++ project with fortran in it takes a profile
+# Given a fortran library
+# And --fdo_instrument on the command line, the first step of a profile-guided build
+# When Bazel analyzes the library
+# Then the analysis succeeds
+def _test_library_analyzes_with_fdo_instrument(name):
+    util.helper_target(
+        fortran_library,
+        name = name + "_lib",
+        srcs = ["dep.f90"],
+    )
+    analysis_test(
+        name = name,
+        impl = _library_analyzes,
+        target = name + "_lib",
+        config_settings = {"//command_line_option:fdo_instrument": "/tmp/profile"},
+    )
+
 def toolchain_options_test_suite(name):
     """Test suite for fortran_toolchain options.
 
@@ -220,5 +244,6 @@ def toolchain_options_test_suite(name):
             _test_opt_adds_optimization_flag,
             _test_toolchain_opt_flags_replace_default,
             _test_toolchain_dbg_flags_replace_default,
+            _test_library_analyzes_with_fdo_instrument,
         ],
     )

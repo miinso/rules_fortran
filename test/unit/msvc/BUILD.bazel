@@ -1,4 +1,4 @@
-"""Unit tests for the MSVC C runtime that Fortran follows on Windows."""
+"""Unit tests for the MSVC C runtime and toolset that Fortran follows on Windows."""
 
 load(":msvc_test.bzl", "msvc_test_suite")
 

@@ -1,3 +1,6 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Fortran rules for Bazel."""
 
 load("@bazel_skylib//:bzl_library.bzl", "bzl_library")
@@ -44,6 +47,7 @@ bzl_library(
     srcs = ["toolchain.bzl"],
     deps = [
         "//fortran/private:macos",
+        "//fortran/private:msvc",
         "//fortran/private:providers",
         "@rules_cc//cc/common:cc_common",  # for stardoc
         "@rules_cc//cc/common:cc_info",  # for stardoc

@@ -1,3 +1,6 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Shared implementation of the executable rules (fortran_binary, fortran_test)."""
 
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
@@ -178,6 +181,7 @@ def fortran_executable_impl(ctx, mnemonic, kind):
         mnemonic = mnemonic,
         progress_message = "Linking Fortran {} {}".format(kind, executable.short_path),
         use_default_shell_env = True,
+        env = toolchain.linker_env,
         toolchain = "@rules_fortran//fortran:toolchain_type",
     )
 
