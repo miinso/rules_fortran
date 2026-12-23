@@ -3,25 +3,27 @@
 ## Requirements
 
 - Bazel 8, 9 or 10, with Bzlmod (the default)
-- On macOS: the Xcode Command Line Tools (`xcode-select --install`). Linking uses the macOS SDK from their default location, `/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk`.
+- On Linux: a C and C++ compiler. The packages are `build-essential` on Debian and Ubuntu, `gcc gcc-c++` on Fedora and RHEL.
+- On macOS: Xcode or its Command Line Tools (`xcode-select --install`). The SDK is the one `SDKROOT` names, else the one `xcrun` finds, else the one of the Command Line Tools.
+- On Windows: Visual Studio 2022 17.9 or newer, or its Build Tools, with the C++ workload and a Windows SDK.
 
 ## Setup
 
-Add to your `MODULE.bazel`:
+rules_fortran is not in the Bazel Central Registry yet, so it needs an override. Add to your `MODULE.bazel`:
 
 ```starlark
 bazel_dep(name = "rules_fortran")
 git_override(
     module_name = "rules_fortran",
     remote = "https://github.com/miinso/rules_fortran.git",
-    commit = "76c948c52ee3a735eb4670da885ef3907281c952",
+    commit = "366f16ba04e0f6560b319b85db17132a273223f1",
 )
 ```
 
 The Flang toolchain registers automatically. No additional setup required. To use another compiler, see [Toolchains](/guide/toolchains).
 
 ::: info Flang Toolchain
-rules_fortran downloads prebuilt LLVM Flang binaries from [miinso/flang-releases](https://github.com/miinso/flang-releases). It does not use any system-installed Fortran compiler. No `apt install gfortran`, no "works on my machine."
+rules_fortran downloads a prebuilt LLVM Flang from [miinso/flang-releases](https://github.com/miinso/flang-releases), 45 to 90 MB for your host. It uses no Fortran compiler of the system. The linker, the C library and the SDK are those of the system.
 :::
 
 ## Supported Platforms
@@ -36,7 +38,7 @@ rules_fortran downloads prebuilt LLVM Flang binaries from [miinso/flang-releases
 
 ## WebAssembly Cross-Compilation
 
-All host platforms can cross-compile to `wasm32-unknown-emscripten`.
+All host platforms can cross-compile to `wasm32-unknown-emscripten`. There are no other cross builds: Linux, macOS and Windows targets need a host of the same kind.
 
 Each Flang release includes `libflang_rt.runtime.wasm32.a`, the Fortran runtime library compiled for WebAssembly. Combined with [emsdk](https://github.com/emscripten-core/emsdk), you can compile Fortran code to run in browsers or Node.js.
 

@@ -4,39 +4,50 @@
 
 ### Unit Tests
 
-Unit tests validate rule behavior using Bazel's analysis testing framework:
+The tests in `test/unit` check the actions and providers of the rules, and build and run small programs:
 
 ```bash
 bazel test //test/unit/...
 ```
 
-Test coverage includes:
-- `fortran_library` and `fortran_binary` rules
-- Module propagation via `FortranInfo`
-- C/C++ interop via `CcInfo`
-- Dependency propagation
-- Edge cases and linking
-
 ### Integration Tests
 
-The `examples/` directory is a separate Bazel module that imports `rules_fortran`. It serves as integration tests for real-world usage:
+Three tests run a second Bazel in a project of its own. They are tagged `manual`, so name them:
+
+```bash
+bazel test //test/integration:basic_test //test/integration:flang_version_test //test/integration:own_toolchain_test
+```
+
+`e2e/smoke` is the module that a Bazel registry tests:
+
+```bash
+cd e2e/smoke
+bazel test //...
+```
+
+### Examples
+
+The `examples/` directory is a separate Bazel module that imports `rules_fortran`. The wasm32 targets need `--config=wasm`; without it Bazel skips them.
 
 ```bash
 cd examples
-bazel test //basic:all //blas:all //omp:all
-bazel build //wasm:hello_wasm //wasm:full_wasm //wasm:omp_hello_wasm
+bazel test //basic:all //blas:all //interop:all //omp:all
+bazel test --config=wasm //wasm:hello_wasm_test //wasm:full_wasm_test //wasm:omp_hello_wasm_test
 ```
 
-### Test Coverage
+### What CI Runs
 
-- 27 unit tests (providers, module propagation, interop, edge cases)
-- 9 BLAS tests -- from-source Netlib Level 1/2/3, all precisions (s/d/c/z)
-- 97 LAPACK tests -- from-source Netlib LIN, EIG, DMD, mixed precision, RFP across all precisions ([5.2M individual test cases](https://github.com/miinso/rules_fortran/issues/20))
-- wasm32 runtime tests (hello, LAPACK, OpenMP+pthreads)
-- CI on 5 hosts x 3 Bazel versions
+- the unit tests, the integration tests, the smoke module and the examples, on 5 hosts x 3 Bazel versions. `flang_version_test` downloads a second compiler, so it runs with Bazel 9 alone
+- once a week the Netlib LAPACK suite, on Linux x86_64 with and without `-c opt` and on Linux ARM64 with `-c opt`
 
-## Running CI Locally
+## Documentation
+
+The API reference comes from the docstrings of the rules. To see the site locally:
 
 ```bash
-bazel test //test/... --verbose_failures --test_output=all
+bazel build //docs:rules_doc
+cp -f bazel-bin/docs/rules.md docs/reference/api.md
+cd docs
+npm install
+npm run docs:dev
 ```

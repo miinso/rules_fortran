@@ -8,8 +8,7 @@ body:
     attributes:
       value: >
         **Attention:** if this is a _question_ about how to use rules_fortran or Fortran with Bazel,
-        please start a discussion in [GitHub Discussions](https://github.com/miinso/fortran-go-brrr/discussions)
-        or ask on [Bazel Slack](https://slack.bazel.build/) instead!
+        please ask on [Bazel Slack](https://slack.bazel.build/) instead!
   - type: textarea
     id: desc
     attributes:
@@ -59,12 +58,12 @@ body:
     id: flang-version
     attributes:
       label: >
-        Which version of flang are you using? (e.g., v21.1.3)
+        Which version of flang are you using? (e.g., v21.1.8)
   - type: textarea
     id: module-bazel
     attributes:
       label: >
-        Please share your MODULE.bazel or WORKSPACE configuration for rules_fortran
+        Please share the rules_fortran part of your MODULE.bazel
       description: >
         Show how you're loading rules_fortran (version, configuration, etc.)
       render: python

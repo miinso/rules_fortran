@@ -48,42 +48,64 @@ toolchain(
 )
 ```
 
-Register it in the root `MODULE.bazel`:
+Register it in the root `MODULE.bazel`. The labels of the example need `platforms`:
 
 ```starlark
+bazel_dep(name = "platforms", version = "1.0.0")
+
 register_toolchains("//toolchains:gfortran_toolchain")
 ```
 
 A registration in the root module comes ahead of the ones rules_fortran makes, so Bazel picks yours where it matches. The build then downloads no Flang archive.
 
 ::: warning
-A script that calls `/usr/bin/gfortran` makes the build depend on what that machine has installed. To keep the build hermetic, point the three attributes at a compiler that Bazel downloads instead.
+A script that calls `/usr/bin/gfortran` makes the build depend on what that machine has installed. To avoid that, point the three attributes at a compiler that Bazel downloads, and list its other files in `tool_deps`.
 :::
 
-## Cover the machine that runs the build
+## C programs that call Fortran
 
-Every Fortran target uses a small helper that orders modules inside the target. The helper is a Fortran program, built for the machine that runs the build.
+`cc_binary` links with the C++ toolchain, which does not know the runtime of your compiler. Add it to the library, for gfortran:
 
-So a toolchain of your own has to cover two cases:
+```starlark
+fortran_library(
+    name = "solver",
+    srcs = ["solver.f90"],
+    linkopts = ["-lgfortran"],
+)
+```
 
-| Case | What is built | The `toolchain` needs |
-|------|---------------|-----------------------|
-| Your code | for the target platform | `target_compatible_with` = the target |
-| The helper | for the machine that runs the build | `target_compatible_with` = that machine |
+Without it the link fails on symbols such as `_gfortran_st_write`.
 
-In a native build one toolchain covers both, as in the example above. In a cross build, a toolchain for the target alone leaves the helper uncovered: Bazel then builds it with the Flang toolchain of rules_fortran and downloads that archive. A second toolchain for the build machine avoids the download.
+## Cross builds
+
+A toolchain for the target platform is enough. For a target with more than one source the rules also run two small C programs, which order and build its modules. The C++ toolchain of the machine that runs the build compiles them, so they need no Fortran compiler.
 
 A `toolchain` with no `exec_compatible_with` and no `target_compatible_with` matches every platform.
+
+## What the compiler must accept
+
+The rules write command lines in the style of gfortran:
+
+- `-ffree-form`, `-ffixed-form`, `-I<dir>`, `-c`, `-o`, `-E`, and `-fsyntax-only`, which still has to write the module files
+- arguments from a file, `@<file>`
+- a flag that names the directory for module files, see `module_flag_format`
+
+The archiver gets `rcs <archive> <objects>` from a file too, as GNU ar and llvm-ar take it.
 
 ## Attributes that differ between compilers
 
 | Attribute | Default | Meaning |
 |-----------|---------|---------|
-| `module_flag_format` | `-J{}` | flag that sets the directory for `.mod` files |
+| `module_flag_format` | `-J{}` | flag that sets the directory for `.mod` files, with `{}` for the path |
 | `preprocessor_flag` | `-cpp` | flag that turns the preprocessor on |
+| `preprocessor_flags` | `[]` | flags for every source that is preprocessed |
 | `compiler_flags` | `[]` | flags for every compile |
+| `fastbuild_compiler_flags` | `[]` | flags for every compile in the default mode |
+| `dbg_compiler_flags` | `["-g"]` | flags for every compile with `-c dbg` |
+| `opt_compiler_flags` | `["-O2"]` | flags for every compile with `-c opt` |
 | `linker_flags` | `[]` | flags for every link |
 | `runtime_libraries` | `[]` | runtime archives to link, for a compiler whose driver does not add them |
+| `tool_deps` | `[]` | other files the tools read, so that they are in the sandbox |
 | `macos_minimum_os_from_cc` | `True` | on macOS, pass the C toolchain's `-mmacosx-version-min=`; turn off for a compiler without that flag |
 
 The defaults fit gfortran and Flang.

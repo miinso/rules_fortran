@@ -4,6 +4,8 @@ Source: [`examples/interop/`](https://github.com/miinso/rules_fortran/tree/maste
 
 `fortran_library` provides `CcInfo`, enabling bidirectional linking between Fortran and C/C++ targets.
 
+One direction has a limit on Linux and macOS: a `fortran_binary` over a C++ library that uses the C++ standard library does not link, because Flang's link does not bring that library. Make the Fortran code a `fortran_library` and the program a `cc_binary`.
+
 ## 2.A. Fortran Calls C
 
 ```
@@ -21,6 +23,9 @@ interop/
 <<< @/../examples/interop/fortran_calls_c.f90{fortran}
 
 ```starlark
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_fortran//fortran:defs.bzl", "fortran_test")
+
 cc_library(
     name = "c_math",
     srcs = ["c_math.c"],
@@ -56,6 +61,9 @@ interop/
 <<< @/../examples/interop/c_calls_fortran.c{c}
 
 ```starlark
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+load("@rules_fortran//fortran:defs.bzl", "fortran_library")
+
 fortran_library(
     name = "fortran_math",
     srcs = ["fortran_math.f90"],
@@ -92,6 +100,9 @@ interop/
 <<< @/../examples/interop/c_calls_fortran_runtime.c{c}
 
 ```starlark
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+load("@rules_fortran//fortran:defs.bzl", "fortran_library")
+
 fortran_library(
     name = "fortran_runtime_features",
     srcs = ["fortran_runtime_features.f90"],
@@ -144,6 +155,8 @@ interop/
 <<< @/../examples/interop/full.c{c}
 
 ```starlark
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+
 cc_test(
     name = "full",
     srcs = ["full.c"],
@@ -184,6 +197,8 @@ The Flang toolchain follows the switch of the C++ toolchain, the `static_link_ms
 | `-c dbg --features=static_link_msvcrt` | `/MTd` | `flang_rt.runtime.static_dbg.lib` |
 
 Set the feature for the whole build, in `.bazelrc` or on the command line. `features = ["static_link_msvcrt"]` on one `cc_binary` changes that target alone, and its Fortran dependencies keep the other runtime.
+
+A program built with `/MD`, the default, needs the Visual C++ runtime DLLs where it runs, as a `cc_binary` does. Install the Visual C++ Redistributable on that machine, or build with `--features=static_link_msvcrt`.
 
 All four are static libraries: "dynamic" names the C runtime they call, not the library itself. Flang has no Fortran runtime DLL on Windows, so each executable and each DLL with Fortran code holds its own copy of the Fortran runtime.
 
