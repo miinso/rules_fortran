@@ -1,0 +1,1219 @@
+diff --git a/SRC/cgeqp3rk.f b/SRC/cgeqp3rk.f
+index b0173f6..e158d11 100644
+--- a/SRC/cgeqp3rk.f
++++ b/SRC/cgeqp3rk.f
+@@ -761,6 +761,7 @@
+ *     for the whole original matrix stored in A(1:M,1:N).
+ *
+       KP1 = ISAMAX( N, RWORK( 1 ), 1 )
++      MAXC2NRM = RWORK( KP1 )
+ *
+ *     ==================================================================.
+ *
+diff --git a/SRC/zgeqp3rk.f b/SRC/zgeqp3rk.f
+index 322741b..dab8d5d 100644
+--- a/SRC/zgeqp3rk.f
++++ b/SRC/zgeqp3rk.f
+@@ -760,6 +760,7 @@
+ *     for the whole original matrix stored in A(1:M,1:N).
+ *
+       KP1 = IDAMAX( N, RWORK( 1 ), 1 )
++      MAXC2NRM = RWORK( KP1 )
+ *
+ *     ==================================================================.
+ *
+diff --git a/TESTING/EIG/cdrgev.f b/TESTING/EIG/cdrgev.f
+index b9ff39d..3e08cad 100644
+--- a/TESTING/EIG/cdrgev.f
++++ b/TESTING/EIG/cdrgev.f
+@@ -779,8 +779,14 @@
+             END IF
+ *
+             DO 120 J = 1, N
+-               IF( ALPHA( J ).NE.ALPHA1( J ) .OR. BETA( J ).NE.
+-     $             BETA1( J ) )RESULT( 5 ) = ULPINV
++               RESULT( 5 ) = MAX( RESULT( 5 ),
++     $             ABS( ALPHA( J ) - ALPHA1( J ) )
++     $             / MAX( ABS( ALPHA( J ) ), ABS( ALPHA1( J ) ),
++     $                    SAFMIN ) )
++               RESULT( 5 ) = MAX( RESULT( 5 ),
++     $             ABS( BETA( J ) - BETA1( J ) )
++     $             / MAX( ABS( BETA( J ) ), ABS( BETA1( J ) ),
++     $                    SAFMIN ) )
+   120       CONTINUE
+ *
+ *           Do test (6): Compute eigenvalues and left eigenvectors,
+@@ -799,8 +805,14 @@
+             END IF
+ *
+             DO 130 J = 1, N
+-               IF( ALPHA( J ).NE.ALPHA1( J ) .OR. BETA( J ).NE.
+-     $             BETA1( J ) )RESULT( 6 ) = ULPINV
++               RESULT( 6 ) = MAX( RESULT( 6 ),
++     $             ABS( ALPHA( J ) - ALPHA1( J ) )
++     $             / MAX( ABS( ALPHA( J ) ), ABS( ALPHA1( J ) ),
++     $                    SAFMIN ) )
++               RESULT( 6 ) = MAX( RESULT( 6 ),
++     $             ABS( BETA( J ) - BETA1( J ) )
++     $             / MAX( ABS( BETA( J ) ), ABS( BETA1( J ) ),
++     $                    SAFMIN ) )
+   130       CONTINUE
+ *
+             DO 150 J = 1, N
+@@ -826,8 +838,14 @@
+             END IF
+ *
+             DO 160 J = 1, N
+-               IF( ALPHA( J ).NE.ALPHA1( J ) .OR. BETA( J ).NE.
+-     $             BETA1( J ) )RESULT( 7 ) = ULPINV
++               RESULT( 7 ) = MAX( RESULT( 7 ),
++     $             ABS( ALPHA( J ) - ALPHA1( J ) )
++     $             / MAX( ABS( ALPHA( J ) ), ABS( ALPHA1( J ) ),
++     $                    SAFMIN ) )
++               RESULT( 7 ) = MAX( RESULT( 7 ),
++     $             ABS( BETA( J ) - BETA1( J ) )
++     $             / MAX( ABS( BETA( J ) ), ABS( BETA1( J ) ),
++     $                    SAFMIN ) )
+   160       CONTINUE
+ *
+             DO 180 J = 1, N
+diff --git a/TESTING/EIG/cdrgev3.f b/TESTING/EIG/cdrgev3.f
+index 07b7a1f..1305212 100644
+--- a/TESTING/EIG/cdrgev3.f
++++ b/TESTING/EIG/cdrgev3.f
+@@ -787,8 +787,14 @@
+             END IF
+ *
+             DO 120 J = 1, N
+-               IF( ALPHA( J ).NE.ALPHA1( J ) .OR. BETA( J ).NE.
+-     $              BETA1( J ) ) RESULT( 5 ) = ULPINV
++               RESULT( 5 ) = MAX( RESULT( 5 ),
++     $             ABS( ALPHA( J ) - ALPHA1( J ) )
++     $             / MAX( ABS( ALPHA( J ) ), ABS( ALPHA1( J ) ),
++     $                    SAFMIN ) )
++               RESULT( 5 ) = MAX( RESULT( 5 ),
++     $             ABS( BETA( J ) - BETA1( J ) )
++     $             / MAX( ABS( BETA( J ) ), ABS( BETA1( J ) ),
++     $                    SAFMIN ) )
+   120       CONTINUE
+ *
+ *           Do the test (6): Compute eigenvalues and left eigenvectors,
+@@ -808,10 +814,14 @@
+ 
+ *
+             DO 130 J = 1, N
+-               IF( ALPHA( J ).NE.ALPHA1( J ) .OR.
+-     $              BETA( J ).NE.BETA1( J ) ) THEN
+-                  RESULT( 6 ) = ULPINV
+-               ENDIF
++               RESULT( 6 ) = MAX( RESULT( 6 ),
++     $             ABS( ALPHA( J ) - ALPHA1( J ) )
++     $             / MAX( ABS( ALPHA( J ) ), ABS( ALPHA1( J ) ),
++     $                    SAFMIN ) )
++               RESULT( 6 ) = MAX( RESULT( 6 ),
++     $             ABS( BETA( J ) - BETA1( J ) )
++     $             / MAX( ABS( BETA( J ) ), ABS( BETA1( J ) ),
++     $                    SAFMIN ) )
+   130       CONTINUE
+ *
+             DO 150 J = 1, N
+@@ -838,8 +848,14 @@
+             END IF
+ *
+             DO 160 J = 1, N
+-               IF( ALPHA( J ).NE.ALPHA1( J ) .OR. BETA( J ).NE.
+-     $             BETA1( J ) )RESULT( 7 ) = ULPINV
++               RESULT( 7 ) = MAX( RESULT( 7 ),
++     $             ABS( ALPHA( J ) - ALPHA1( J ) )
++     $             / MAX( ABS( ALPHA( J ) ), ABS( ALPHA1( J ) ),
++     $                    SAFMIN ) )
++               RESULT( 7 ) = MAX( RESULT( 7 ),
++     $             ABS( BETA( J ) - BETA1( J ) )
++     $             / MAX( ABS( BETA( J ) ), ABS( BETA1( J ) ),
++     $                    SAFMIN ) )
+   160       CONTINUE
+ *
+             DO 180 J = 1, N
+diff --git a/TESTING/EIG/cdrvev.f b/TESTING/EIG/cdrvev.f
+index 6957f99..29299ed 100644
+--- a/TESTING/EIG/cdrvev.f
++++ b/TESTING/EIG/cdrvev.f
+@@ -428,7 +428,7 @@
+      $                   JTYPE, MTYPES, N, NERRS, NFAIL, NMAX,
+      $                   NNWORK, NTEST, NTESTF, NTESTT
+       REAL               ANORM, COND, CONDS, OVFL, RTULP, RTULPI, TNRM,
+-     $                   ULP, ULPINV, UNFL, VMX, VRMX, VTST
++     $                   ULP, ULPINV, UNFL, VMX, VRMX, VTST, WDIF, WNRM
+ *     ..
+ *     .. Local Arrays ..
+       INTEGER            IDUMMA( 1 ), IOLDSD( 4 ), KCONDS( MAXTYP ),
+@@ -798,10 +798,15 @@
+ *
+ *              Do Test (5)
+ *
++               WNRM = ZERO
++               WDIF = ZERO
+                DO 150 J = 1, N
+-                  IF( W( J ).NE.W1( J ) )
+-     $               RESULT( 5 ) = ULPINV
++                  WNRM = MAX( WNRM, ABS( W( J ) ), ABS( W1( J ) ) )
++                  WDIF = MAX( WDIF, ABS( W( J )-W1( J ) ) )
+   150          CONTINUE
++               RESULT( 5 ) = MAX( RESULT( 5 ), WDIF /
++     $                       MAX( UNFL, ULP*REAL( N )*
++     $                       MAX( WNRM, WDIF ) ) )
+ *
+ *              Compute eigenvalues and right eigenvectors, and test them
+ *
+@@ -818,10 +823,15 @@
+ *
+ *              Do Test (5) again
+ *
++               WNRM = ZERO
++               WDIF = ZERO
+                DO 160 J = 1, N
+-                  IF( W( J ).NE.W1( J ) )
+-     $               RESULT( 5 ) = ULPINV
++                  WNRM = MAX( WNRM, ABS( W( J ) ), ABS( W1( J ) ) )
++                  WDIF = MAX( WDIF, ABS( W( J )-W1( J ) ) )
+   160          CONTINUE
++               RESULT( 5 ) = MAX( RESULT( 5 ), WDIF /
++     $                       MAX( UNFL, ULP*REAL( N )*
++     $                       MAX( WNRM, WDIF ) ) )
+ *
+ *              Do Test (6)
+ *
+@@ -847,10 +857,15 @@
+ *
+ *              Do Test (5) again
+ *
++               WNRM = ZERO
++               WDIF = ZERO
+                DO 190 J = 1, N
+-                  IF( W( J ).NE.W1( J ) )
+-     $               RESULT( 5 ) = ULPINV
++                  WNRM = MAX( WNRM, ABS( W( J ) ), ABS( W1( J ) ) )
++                  WDIF = MAX( WDIF, ABS( W( J )-W1( J ) ) )
+   190          CONTINUE
++               RESULT( 5 ) = MAX( RESULT( 5 ), WDIF /
++     $                       MAX( UNFL, ULP*REAL( N )*
++     $                       MAX( WNRM, WDIF ) ) )
+ *
+ *              Do Test (7)
+ *
+@@ -931,8 +946,7 @@
+      $      / ' 2 = | conj-trans(A) VL - VL conj-trans(W) | /',
+      $      ' ( n |A| ulp ) ', / ' 3 = | |VR(i)| - 1 | / ulp ',
+      $      / ' 4 = | |VL(i)| - 1 | / ulp ',
+-     $      / ' 5 = 0 if W same no matter if VR or VL computed,',
+-     $      ' 1/ulp otherwise', /
++     $      / ' 5 = | W - W(other JOBVL/JOBVR) | / ( n |W| ulp ) ', /
+      $      ' 6 = 0 if VR same no matter if VL computed,',
+      $      '  1/ulp otherwise', /
+      $      ' 7 = 0 if VL same no matter if VR computed,',
+diff --git a/TESTING/EIG/cdrvvx.f b/TESTING/EIG/cdrvvx.f
+index 1d4cee2..0c7d1d0 100644
+--- a/TESTING/EIG/cdrvvx.f
++++ b/TESTING/EIG/cdrvvx.f
+@@ -968,8 +968,7 @@
+      $      / ' 2 = | transpose(A) VL - VL W | / ( n |A| ulp ) ',
+      $      / ' 3 = | |VR(i)| - 1 | / ulp ',
+      $      / ' 4 = | |VL(i)| - 1 | / ulp ',
+-     $      / ' 5 = 0 if W same no matter if VR or VL computed,',
+-     $      ' 1/ulp otherwise', /
++     $      / ' 5 = | W - W(other JOBVL/JOBVR) | / ( n |W| ulp ) ', /
+      $      ' 6 = 0 if VR same no matter what else computed,',
+      $      '  1/ulp otherwise', /
+      $      ' 7 = 0 if VL same no matter what else computed,',
+diff --git a/TESTING/EIG/cget23.f b/TESTING/EIG/cget23.f
+index b4a8c46..6f14d1e 100644
+--- a/TESTING/EIG/cget23.f
++++ b/TESTING/EIG/cget23.f
+@@ -403,7 +403,7 @@
+      $                   J, JJ, KMIN
+       REAL               ABNRM, ABNRM1, EPS, SMLNUM, TNRM, TOL, TOLIN,
+      $                   ULP, ULPINV, V, VMAX, VMX, VRICMP, VRIMIN,
+-     $                   VRMX, VTST
++     $                   VRMX, VTST, WDIF, WNRM
+       COMPLEX            CTMP
+ *     ..
+ *     .. Local Arrays ..
+@@ -579,10 +579,15 @@
+ *
+ *        Do Test (5)
+ *
++         WNRM = ZERO
++         WDIF = ZERO
+          DO 60 J = 1, N
+-            IF( W( J ).NE.W1( J ) )
+-     $         RESULT( 5 ) = ULPINV
++            WNRM = MAX( WNRM, ABS( W( J ) ), ABS( W1( J ) ) )
++            WDIF = MAX( WDIF, ABS( W( J )-W1( J ) ) )
+    60    CONTINUE
++         RESULT( 5 ) = MAX( RESULT( 5 ), WDIF /
++     $                 MAX( SMLNUM, ULP*REAL( N )*
++     $                 MAX( WNRM, WDIF ) ) )
+ *
+ *        Do Test (8)
+ *
+@@ -629,10 +634,15 @@
+ *
+ *        Do Test (5) again
+ *
++         WNRM = ZERO
++         WDIF = ZERO
+          DO 90 J = 1, N
+-            IF( W( J ).NE.W1( J ) )
+-     $         RESULT( 5 ) = ULPINV
++            WNRM = MAX( WNRM, ABS( W( J ) ), ABS( W1( J ) ) )
++            WDIF = MAX( WDIF, ABS( W( J )-W1( J ) ) )
+    90    CONTINUE
++         RESULT( 5 ) = MAX( RESULT( 5 ), WDIF /
++     $                 MAX( SMLNUM, ULP*REAL( N )*
++     $                 MAX( WNRM, WDIF ) ) )
+ *
+ *        Do Test (6)
+ *
+@@ -688,10 +698,15 @@
+ *
+ *        Do Test (5) again
+ *
++         WNRM = ZERO
++         WDIF = ZERO
+          DO 140 J = 1, N
+-            IF( W( J ).NE.W1( J ) )
+-     $         RESULT( 5 ) = ULPINV
++            WNRM = MAX( WNRM, ABS( W( J ) ), ABS( W1( J ) ) )
++            WDIF = MAX( WDIF, ABS( W( J )-W1( J ) ) )
+   140    CONTINUE
++         RESULT( 5 ) = MAX( RESULT( 5 ), WDIF /
++     $                 MAX( SMLNUM, ULP*REAL( N )*
++     $                 MAX( WNRM, WDIF ) ) )
+ *
+ *        Do Test (7)
+ *
+diff --git a/TESTING/EIG/ddrgev.f b/TESTING/EIG/ddrgev.f
+index bafd8c2..8de26a4 100644
+--- a/TESTING/EIG/ddrgev.f
++++ b/TESTING/EIG/ddrgev.f
+@@ -777,9 +777,18 @@
+             END IF
+ *
+             DO 120 J = 1, N
+-               IF( ALPHAR( J ).NE.ALPHR1( J ) .OR. ALPHAI( J ).NE.
+-     $             ALPHI1( J ) .OR. BETA( J ).NE.BETA1( J ) )RESULT( 5 )
+-     $              = ULPINV
++               RESULT( 5 ) = MAX( RESULT( 5 ),
++     $             ABS( ALPHAR( J ) - ALPHR1( J ) )
++     $             / MAX( ABS( ALPHAR( J ) ), ABS( ALPHR1( J ) ),
++     $                    SAFMIN ) )
++               RESULT( 5 ) = MAX( RESULT( 5 ),
++     $             ABS( ALPHAI( J ) - ALPHI1( J ) )
++     $             / MAX( ABS( ALPHAI( J ) ), ABS( ALPHI1( J ) ),
++     $                    SAFMIN ) )
++               RESULT( 5 ) = MAX( RESULT( 5 ),
++     $             ABS( BETA( J ) - BETA1( J ) )
++     $             / MAX( ABS( BETA( J ) ), ABS( BETA1( J ) ),
++     $                    SAFMIN ) )
+   120       CONTINUE
+ *
+ *           Do the test (6): Compute eigenvalues and left eigenvectors,
+@@ -798,9 +807,18 @@
+             END IF
+ *
+             DO 130 J = 1, N
+-               IF( ALPHAR( J ).NE.ALPHR1( J ) .OR. ALPHAI( J ).NE.
+-     $             ALPHI1( J ) .OR. BETA( J ).NE.BETA1( J ) )RESULT( 6 )
+-     $              = ULPINV
++               RESULT( 6 ) = MAX( RESULT( 6 ),
++     $             ABS( ALPHAR( J ) - ALPHR1( J ) )
++     $             / MAX( ABS( ALPHAR( J ) ), ABS( ALPHR1( J ) ),
++     $                    SAFMIN ) )
++               RESULT( 6 ) = MAX( RESULT( 6 ),
++     $             ABS( ALPHAI( J ) - ALPHI1( J ) )
++     $             / MAX( ABS( ALPHAI( J ) ), ABS( ALPHI1( J ) ),
++     $                    SAFMIN ) )
++               RESULT( 6 ) = MAX( RESULT( 6 ),
++     $             ABS( BETA( J ) - BETA1( J ) )
++     $             / MAX( ABS( BETA( J ) ), ABS( BETA1( J ) ),
++     $                    SAFMIN ) )
+   130       CONTINUE
+ *
+             DO 150 J = 1, N
+@@ -826,9 +844,18 @@
+             END IF
+ *
+             DO 160 J = 1, N
+-               IF( ALPHAR( J ).NE.ALPHR1( J ) .OR. ALPHAI( J ).NE.
+-     $             ALPHI1( J ) .OR. BETA( J ).NE.BETA1( J ) )RESULT( 7 )
+-     $              = ULPINV
++               RESULT( 7 ) = MAX( RESULT( 7 ),
++     $             ABS( ALPHAR( J ) - ALPHR1( J ) )
++     $             / MAX( ABS( ALPHAR( J ) ), ABS( ALPHR1( J ) ),
++     $                    SAFMIN ) )
++               RESULT( 7 ) = MAX( RESULT( 7 ),
++     $             ABS( ALPHAI( J ) - ALPHI1( J ) )
++     $             / MAX( ABS( ALPHAI( J ) ), ABS( ALPHI1( J ) ),
++     $                    SAFMIN ) )
++               RESULT( 7 ) = MAX( RESULT( 7 ),
++     $             ABS( BETA( J ) - BETA1( J ) )
++     $             / MAX( ABS( BETA( J ) ), ABS( BETA1( J ) ),
++     $                    SAFMIN ) )
+   160       CONTINUE
+ *
+             DO 180 J = 1, N
+diff --git a/TESTING/EIG/ddrgev3.f b/TESTING/EIG/ddrgev3.f
+index ac69446..24865a0 100644
+--- a/TESTING/EIG/ddrgev3.f
++++ b/TESTING/EIG/ddrgev3.f
+@@ -812,9 +812,18 @@
+             END IF
+ *
+             DO 120 J = 1, N
+-               IF( ALPHAR( J ).NE.ALPHR1( J ) .OR. ALPHAI( J ).NE.
+-     $             ALPHI1( J ) .OR. BETA( J ).NE.BETA1( J ) )RESULT( 5 )
+-     $              = ULPINV
++               RESULT( 5 ) = MAX( RESULT( 5 ),
++     $             ABS( ALPHAR( J ) - ALPHR1( J ) )
++     $             / MAX( ABS( ALPHAR( J ) ), ABS( ALPHR1( J ) ),
++     $                    SAFMIN ) )
++               RESULT( 5 ) = MAX( RESULT( 5 ),
++     $             ABS( ALPHAI( J ) - ALPHI1( J ) )
++     $             / MAX( ABS( ALPHAI( J ) ), ABS( ALPHI1( J ) ),
++     $                    SAFMIN ) )
++               RESULT( 5 ) = MAX( RESULT( 5 ),
++     $             ABS( BETA( J ) - BETA1( J ) )
++     $             / MAX( ABS( BETA( J ) ), ABS( BETA1( J ) ),
++     $                    SAFMIN ) )
+   120       CONTINUE
+ *
+ *           Do the test (6): Compute eigenvalues and left eigenvectors,
+@@ -833,9 +842,18 @@
+             END IF
+ *
+             DO 130 J = 1, N
+-               IF( ALPHAR( J ).NE.ALPHR1( J ) .OR. ALPHAI( J ).NE.
+-     $             ALPHI1( J ) .OR. BETA( J ).NE.BETA1( J ) )RESULT( 6 )
+-     $              = ULPINV
++               RESULT( 6 ) = MAX( RESULT( 6 ),
++     $             ABS( ALPHAR( J ) - ALPHR1( J ) )
++     $             / MAX( ABS( ALPHAR( J ) ), ABS( ALPHR1( J ) ),
++     $                    SAFMIN ) )
++               RESULT( 6 ) = MAX( RESULT( 6 ),
++     $             ABS( ALPHAI( J ) - ALPHI1( J ) )
++     $             / MAX( ABS( ALPHAI( J ) ), ABS( ALPHI1( J ) ),
++     $                    SAFMIN ) )
++               RESULT( 6 ) = MAX( RESULT( 6 ),
++     $             ABS( BETA( J ) - BETA1( J ) )
++     $             / MAX( ABS( BETA( J ) ), ABS( BETA1( J ) ),
++     $                    SAFMIN ) )
+   130       CONTINUE
+ *
+             DO 150 J = 1, N
+@@ -861,9 +879,18 @@
+             END IF
+ *
+             DO 160 J = 1, N
+-               IF( ALPHAR( J ).NE.ALPHR1( J ) .OR. ALPHAI( J ).NE.
+-     $             ALPHI1( J ) .OR. BETA( J ).NE.BETA1( J ) )RESULT( 7 )
+-     $              = ULPINV
++               RESULT( 7 ) = MAX( RESULT( 7 ),
++     $             ABS( ALPHAR( J ) - ALPHR1( J ) )
++     $             / MAX( ABS( ALPHAR( J ) ), ABS( ALPHR1( J ) ),
++     $                    SAFMIN ) )
++               RESULT( 7 ) = MAX( RESULT( 7 ),
++     $             ABS( ALPHAI( J ) - ALPHI1( J ) )
++     $             / MAX( ABS( ALPHAI( J ) ), ABS( ALPHI1( J ) ),
++     $                    SAFMIN ) )
++               RESULT( 7 ) = MAX( RESULT( 7 ),
++     $             ABS( BETA( J ) - BETA1( J ) )
++     $             / MAX( ABS( BETA( J ) ), ABS( BETA1( J ) ),
++     $                    SAFMIN ) )
+   160       CONTINUE
+ *
+             DO 180 J = 1, N
+diff --git a/TESTING/EIG/ddrvev.f b/TESTING/EIG/ddrvev.f
+index 402022a..54b3638 100644
+--- a/TESTING/EIG/ddrvev.f
++++ b/TESTING/EIG/ddrvev.f
+@@ -438,7 +438,7 @@
+      $                   JTYPE, MTYPES, N, NERRS, NFAIL, NMAX, NNWORK,
+      $                   NTEST, NTESTF, NTESTT
+       DOUBLE PRECISION   ANORM, COND, CONDS, OVFL, RTULP, RTULPI, TNRM,
+-     $                   ULP, ULPINV, UNFL, VMX, VRMX, VTST
++     $                   ULP, ULPINV, UNFL, VMX, VRMX, VTST, WDIF, WNRM
+ *     ..
+ *     .. Local Arrays ..
+       CHARACTER          ADUMMA( 1 )
+@@ -826,10 +826,17 @@
+ *
+ *              Do Test (5)
+ *
++               WNRM = ZERO
++               WDIF = ZERO
+                DO 150 J = 1, N
+-                  IF( WR( J ).NE.WR1( J ) .OR. WI( J ).NE.WI1( J ) )
+-     $               RESULT( 5 ) = ULPINV
++                  WNRM = MAX( WNRM, ABS( WR( J ) )+ABS( WI( J ) ),
++     $                        ABS( WR1( J ) )+ABS( WI1( J ) ) )
++                  WDIF = MAX( WDIF, ABS( WR( J )-WR1( J ) )+
++     $                        ABS( WI( J )-WI1( J ) ) )
+   150          CONTINUE
++               RESULT( 5 ) = MAX( RESULT( 5 ), WDIF /
++     $                       MAX( UNFL, ULP*DBLE( N )*
++     $                       MAX( WNRM, WDIF ) ) )
+ *
+ *              Compute eigenvalues and right eigenvectors, and test them
+ *
+@@ -846,10 +853,17 @@
+ *
+ *              Do Test (5) again
+ *
++               WNRM = ZERO
++               WDIF = ZERO
+                DO 160 J = 1, N
+-                  IF( WR( J ).NE.WR1( J ) .OR. WI( J ).NE.WI1( J ) )
+-     $               RESULT( 5 ) = ULPINV
++                  WNRM = MAX( WNRM, ABS( WR( J ) )+ABS( WI( J ) ),
++     $                        ABS( WR1( J ) )+ABS( WI1( J ) ) )
++                  WDIF = MAX( WDIF, ABS( WR( J )-WR1( J ) )+
++     $                        ABS( WI( J )-WI1( J ) ) )
+   160          CONTINUE
++               RESULT( 5 ) = MAX( RESULT( 5 ), WDIF /
++     $                       MAX( UNFL, ULP*DBLE( N )*
++     $                       MAX( WNRM, WDIF ) ) )
+ *
+ *              Do Test (6)
+ *
+@@ -875,10 +889,17 @@
+ *
+ *              Do Test (5) again
+ *
++               WNRM = ZERO
++               WDIF = ZERO
+                DO 190 J = 1, N
+-                  IF( WR( J ).NE.WR1( J ) .OR. WI( J ).NE.WI1( J ) )
+-     $               RESULT( 5 ) = ULPINV
++                  WNRM = MAX( WNRM, ABS( WR( J ) )+ABS( WI( J ) ),
++     $                        ABS( WR1( J ) )+ABS( WI1( J ) ) )
++                  WDIF = MAX( WDIF, ABS( WR( J )-WR1( J ) )+
++     $                        ABS( WI( J )-WI1( J ) ) )
+   190          CONTINUE
++               RESULT( 5 ) = MAX( RESULT( 5 ), WDIF /
++     $                       MAX( UNFL, ULP*DBLE( N )*
++     $                       MAX( WNRM, WDIF ) ) )
+ *
+ *              Do Test (7)
+ *
+@@ -958,8 +979,7 @@
+      $      / ' 2 = | transpose(A) VL - VL W | / ( n |A| ulp ) ',
+      $      / ' 3 = | |VR(i)| - 1 | / ulp ',
+      $      / ' 4 = | |VL(i)| - 1 | / ulp ',
+-     $      / ' 5 = 0 if W same no matter if VR or VL computed,',
+-     $      ' 1/ulp otherwise', /
++     $      / ' 5 = | W - W(other JOBVL/JOBVR) | / ( n |W| ulp ) ', /
+      $      ' 6 = 0 if VR same no matter if VL computed,',
+      $      '  1/ulp otherwise', /
+      $      ' 7 = 0 if VL same no matter if VR computed,',
+diff --git a/TESTING/EIG/ddrvvx.f b/TESTING/EIG/ddrvvx.f
+index 0ec6bb5..b62d758 100644
+--- a/TESTING/EIG/ddrvvx.f
++++ b/TESTING/EIG/ddrvvx.f
+@@ -990,8 +990,7 @@
+      $      / ' 2 = | transpose(A) VL - VL W | / ( n |A| ulp ) ',
+      $      / ' 3 = | |VR(i)| - 1 | / ulp ',
+      $      / ' 4 = | |VL(i)| - 1 | / ulp ',
+-     $      / ' 5 = 0 if W same no matter if VR or VL computed,',
+-     $      ' 1/ulp otherwise', /
++     $      / ' 5 = | W - W(other JOBVL/JOBVR) | / ( n |W| ulp ) ', /
+      $      ' 6 = 0 if VR same no matter what else computed,',
+      $      '  1/ulp otherwise', /
+      $      ' 7 = 0 if VL same no matter what else computed,',
+diff --git a/TESTING/EIG/dget23.f b/TESTING/EIG/dget23.f
+index 2151669..4e675d7 100644
+--- a/TESTING/EIG/dget23.f
++++ b/TESTING/EIG/dget23.f
+@@ -413,7 +413,7 @@
+      $                   J, JJ, KMIN
+       DOUBLE PRECISION   ABNRM, ABNRM1, EPS, SMLNUM, TNRM, TOL, TOLIN,
+      $                   ULP, ULPINV, V, VIMIN, VMAX, VMX, VRMIN, VRMX,
+-     $                   VTST
++     $                   VTST, WDIF, WNRM
+ *     ..
+ *     .. Local Arrays ..
+       CHARACTER          SENS( 2 )
+@@ -599,10 +599,17 @@
+ *
+ *        Do Test (5)
+ *
++         WNRM = ZERO
++         WDIF = ZERO
+          DO 60 J = 1, N
+-            IF( WR( J ).NE.WR1( J ) .OR. WI( J ).NE.WI1( J ) )
+-     $         RESULT( 5 ) = ULPINV
++            WNRM = MAX( WNRM, ABS( WR( J ) )+ABS( WI( J ) ),
++     $                  ABS( WR1( J ) )+ABS( WI1( J ) ) )
++            WDIF = MAX( WDIF, ABS( WR( J )-WR1( J ) )+
++     $                  ABS( WI( J )-WI1( J ) ) )
+    60    CONTINUE
++         RESULT( 5 ) = MAX( RESULT( 5 ), WDIF /
++     $                 MAX( SMLNUM, ULP*DBLE( N )*
++     $                 MAX( WNRM, WDIF ) ) )
+ *
+ *        Do Test (8)
+ *
+@@ -649,10 +656,17 @@
+ *
+ *        Do Test (5) again
+ *
++         WNRM = ZERO
++         WDIF = ZERO
+          DO 90 J = 1, N
+-            IF( WR( J ).NE.WR1( J ) .OR. WI( J ).NE.WI1( J ) )
+-     $         RESULT( 5 ) = ULPINV
++            WNRM = MAX( WNRM, ABS( WR( J ) )+ABS( WI( J ) ),
++     $                  ABS( WR1( J ) )+ABS( WI1( J ) ) )
++            WDIF = MAX( WDIF, ABS( WR( J )-WR1( J ) )+
++     $                  ABS( WI( J )-WI1( J ) ) )
+    90    CONTINUE
++         RESULT( 5 ) = MAX( RESULT( 5 ), WDIF /
++     $                 MAX( SMLNUM, ULP*DBLE( N )*
++     $                 MAX( WNRM, WDIF ) ) )
+ *
+ *        Do Test (6)
+ *
+@@ -708,10 +722,17 @@
+ *
+ *        Do Test (5) again
+ *
++         WNRM = ZERO
++         WDIF = ZERO
+          DO 140 J = 1, N
+-            IF( WR( J ).NE.WR1( J ) .OR. WI( J ).NE.WI1( J ) )
+-     $         RESULT( 5 ) = ULPINV
++            WNRM = MAX( WNRM, ABS( WR( J ) )+ABS( WI( J ) ),
++     $                  ABS( WR1( J ) )+ABS( WI1( J ) ) )
++            WDIF = MAX( WDIF, ABS( WR( J )-WR1( J ) )+
++     $                  ABS( WI( J )-WI1( J ) ) )
+   140    CONTINUE
++         RESULT( 5 ) = MAX( RESULT( 5 ), WDIF /
++     $                 MAX( SMLNUM, ULP*DBLE( N )*
++     $                 MAX( WNRM, WDIF ) ) )
+ *
+ *        Do Test (7)
+ *
+diff --git a/TESTING/EIG/sdrgev.f b/TESTING/EIG/sdrgev.f
+index db1c1b3..032441d 100644
+--- a/TESTING/EIG/sdrgev.f
++++ b/TESTING/EIG/sdrgev.f
+@@ -777,9 +777,18 @@
+             END IF
+ *
+             DO 120 J = 1, N
+-               IF( ALPHAR( J ).NE.ALPHR1( J ) .OR. ALPHAI( J ).NE.
+-     $             ALPHI1( J ) .OR. BETA( J ).NE.BETA1( J ) )
+-     $             RESULT( 5 ) = ULPINV
++               RESULT( 5 ) = MAX( RESULT( 5 ),
++     $             ABS( ALPHAR( J ) - ALPHR1( J ) )
++     $             / MAX( ABS( ALPHAR( J ) ), ABS( ALPHR1( J ) ),
++     $                    SAFMIN ) )
++               RESULT( 5 ) = MAX( RESULT( 5 ),
++     $             ABS( ALPHAI( J ) - ALPHI1( J ) )
++     $             / MAX( ABS( ALPHAI( J ) ), ABS( ALPHI1( J ) ),
++     $                    SAFMIN ) )
++               RESULT( 5 ) = MAX( RESULT( 5 ),
++     $             ABS( BETA( J ) - BETA1( J ) )
++     $             / MAX( ABS( BETA( J ) ), ABS( BETA1( J ) ),
++     $                    SAFMIN ) )
+   120       CONTINUE
+ *
+ *           Do the test (6): Compute eigenvalues and left eigenvectors,
+@@ -798,9 +807,18 @@
+             END IF
+ *
+             DO 130 J = 1, N
+-               IF( ALPHAR( J ).NE.ALPHR1( J ) .OR. ALPHAI( J ).NE.
+-     $             ALPHI1( J ) .OR. BETA( J ).NE.BETA1( J ) )
+-     $             RESULT( 6 ) = ULPINV
++               RESULT( 6 ) = MAX( RESULT( 6 ),
++     $             ABS( ALPHAR( J ) - ALPHR1( J ) )
++     $             / MAX( ABS( ALPHAR( J ) ), ABS( ALPHR1( J ) ),
++     $                    SAFMIN ) )
++               RESULT( 6 ) = MAX( RESULT( 6 ),
++     $             ABS( ALPHAI( J ) - ALPHI1( J ) )
++     $             / MAX( ABS( ALPHAI( J ) ), ABS( ALPHI1( J ) ),
++     $                    SAFMIN ) )
++               RESULT( 6 ) = MAX( RESULT( 6 ),
++     $             ABS( BETA( J ) - BETA1( J ) )
++     $             / MAX( ABS( BETA( J ) ), ABS( BETA1( J ) ),
++     $                    SAFMIN ) )
+   130       CONTINUE
+ *
+             DO 150 J = 1, N
+@@ -826,9 +844,18 @@
+             END IF
+ *
+             DO 160 J = 1, N
+-               IF( ALPHAR( J ).NE.ALPHR1( J ) .OR. ALPHAI( J ).NE.
+-     $             ALPHI1( J ) .OR. BETA( J ).NE.BETA1( J ) )
+-     $             RESULT( 7 ) = ULPINV
++               RESULT( 7 ) = MAX( RESULT( 7 ),
++     $             ABS( ALPHAR( J ) - ALPHR1( J ) )
++     $             / MAX( ABS( ALPHAR( J ) ), ABS( ALPHR1( J ) ),
++     $                    SAFMIN ) )
++               RESULT( 7 ) = MAX( RESULT( 7 ),
++     $             ABS( ALPHAI( J ) - ALPHI1( J ) )
++     $             / MAX( ABS( ALPHAI( J ) ), ABS( ALPHI1( J ) ),
++     $                    SAFMIN ) )
++               RESULT( 7 ) = MAX( RESULT( 7 ),
++     $             ABS( BETA( J ) - BETA1( J ) )
++     $             / MAX( ABS( BETA( J ) ), ABS( BETA1( J ) ),
++     $                    SAFMIN ) )
+   160       CONTINUE
+ *
+             DO 180 J = 1, N
+diff --git a/TESTING/EIG/sdrgev3.f b/TESTING/EIG/sdrgev3.f
+index 9012c61..a2331b7 100644
+--- a/TESTING/EIG/sdrgev3.f
++++ b/TESTING/EIG/sdrgev3.f
+@@ -785,10 +785,14 @@
+             END IF
+ *
+             DO 120 J = 1, N
+-               IF( ALPHAR( J ).NE.ALPHR1( J ) .OR.
+-     $             BETA( J ).NE. BETA1( J ) ) THEN
+-                  RESULT( 5 ) = ULPINV
+-               END IF
++               RESULT( 5 ) = MAX( RESULT( 5 ),
++     $             ABS( ALPHAR( J ) - ALPHR1( J ) )
++     $             / MAX( ABS( ALPHAR( J ) ), ABS( ALPHR1( J ) ),
++     $                    SAFMIN ) )
++               RESULT( 5 ) = MAX( RESULT( 5 ),
++     $             ABS( BETA( J ) - BETA1( J ) )
++     $             / MAX( ABS( BETA( J ) ), ABS( BETA1( J ) ),
++     $                    SAFMIN ) )
+   120       CONTINUE
+ *
+ *           Do the test (6): Compute eigenvalues and left eigenvectors,
+@@ -807,9 +811,18 @@
+             END IF
+ *
+             DO 130 J = 1, N
+-               IF( ALPHAR( J ).NE.ALPHR1( J ) .OR. ALPHAI( J ).NE.
+-     $             ALPHI1( J ) .OR. BETA( J ).NE.BETA1( J ) )
+-     $             RESULT( 6 ) = ULPINV
++               RESULT( 6 ) = MAX( RESULT( 6 ),
++     $             ABS( ALPHAR( J ) - ALPHR1( J ) )
++     $             / MAX( ABS( ALPHAR( J ) ), ABS( ALPHR1( J ) ),
++     $                    SAFMIN ) )
++               RESULT( 6 ) = MAX( RESULT( 6 ),
++     $             ABS( ALPHAI( J ) - ALPHI1( J ) )
++     $             / MAX( ABS( ALPHAI( J ) ), ABS( ALPHI1( J ) ),
++     $                    SAFMIN ) )
++               RESULT( 6 ) = MAX( RESULT( 6 ),
++     $             ABS( BETA( J ) - BETA1( J ) )
++     $             / MAX( ABS( BETA( J ) ), ABS( BETA1( J ) ),
++     $                    SAFMIN ) )
+   130       CONTINUE
+ *
+             DO 150 J = 1, N
+@@ -835,9 +848,18 @@
+             END IF
+ *
+             DO 160 J = 1, N
+-               IF( ALPHAR( J ).NE.ALPHR1( J ) .OR. ALPHAI( J ).NE.
+-     $             ALPHI1( J ) .OR. BETA( J ).NE.BETA1( J ) )
+-     $             RESULT( 7 ) = ULPINV
++               RESULT( 7 ) = MAX( RESULT( 7 ),
++     $             ABS( ALPHAR( J ) - ALPHR1( J ) )
++     $             / MAX( ABS( ALPHAR( J ) ), ABS( ALPHR1( J ) ),
++     $                    SAFMIN ) )
++               RESULT( 7 ) = MAX( RESULT( 7 ),
++     $             ABS( ALPHAI( J ) - ALPHI1( J ) )
++     $             / MAX( ABS( ALPHAI( J ) ), ABS( ALPHI1( J ) ),
++     $                    SAFMIN ) )
++               RESULT( 7 ) = MAX( RESULT( 7 ),
++     $             ABS( BETA( J ) - BETA1( J ) )
++     $             / MAX( ABS( BETA( J ) ), ABS( BETA1( J ) ),
++     $                    SAFMIN ) )
+   160       CONTINUE
+ *
+             DO 180 J = 1, N
+diff --git a/TESTING/EIG/sdrvev.f b/TESTING/EIG/sdrvev.f
+index f6d2335..d415f1c 100644
+--- a/TESTING/EIG/sdrvev.f
++++ b/TESTING/EIG/sdrvev.f
+@@ -438,7 +438,7 @@
+      $                   JTYPE, MTYPES, N, NERRS, NFAIL, NMAX,
+      $                   NNWORK, NTEST, NTESTF, NTESTT
+       REAL               ANORM, COND, CONDS, OVFL, RTULP, RTULPI, TNRM,
+-     $                   ULP, ULPINV, UNFL, VMX, VRMX, VTST
++     $                   ULP, ULPINV, UNFL, VMX, VRMX, VTST, WDIF, WNRM
+ *     ..
+ *     .. Local Arrays ..
+       CHARACTER          ADUMMA( 1 )
+@@ -826,10 +826,17 @@
+ *
+ *              Do Test (5)
+ *
++               WNRM = ZERO
++               WDIF = ZERO
+                DO 150 J = 1, N
+-                  IF( WR( J ).NE.WR1( J ) .OR. WI( J ).NE.WI1( J ) )
+-     $               RESULT( 5 ) = ULPINV
++                  WNRM = MAX( WNRM, ABS( WR( J ) )+ABS( WI( J ) ),
++     $                        ABS( WR1( J ) )+ABS( WI1( J ) ) )
++                  WDIF = MAX( WDIF, ABS( WR( J )-WR1( J ) )+
++     $                        ABS( WI( J )-WI1( J ) ) )
+   150          CONTINUE
++               RESULT( 5 ) = MAX( RESULT( 5 ), WDIF /
++     $                       MAX( UNFL, ULP*REAL( N )*
++     $                       MAX( WNRM, WDIF ) ) )
+ *
+ *              Compute eigenvalues and right eigenvectors, and test them
+ *
+@@ -846,10 +853,17 @@
+ *
+ *              Do Test (5) again
+ *
++               WNRM = ZERO
++               WDIF = ZERO
+                DO 160 J = 1, N
+-                  IF( WR( J ).NE.WR1( J ) .OR. WI( J ).NE.WI1( J ) )
+-     $               RESULT( 5 ) = ULPINV
++                  WNRM = MAX( WNRM, ABS( WR( J ) )+ABS( WI( J ) ),
++     $                        ABS( WR1( J ) )+ABS( WI1( J ) ) )
++                  WDIF = MAX( WDIF, ABS( WR( J )-WR1( J ) )+
++     $                        ABS( WI( J )-WI1( J ) ) )
+   160          CONTINUE
++               RESULT( 5 ) = MAX( RESULT( 5 ), WDIF /
++     $                       MAX( UNFL, ULP*REAL( N )*
++     $                       MAX( WNRM, WDIF ) ) )
+ *
+ *              Do Test (6)
+ *
+@@ -875,10 +889,17 @@
+ *
+ *              Do Test (5) again
+ *
++               WNRM = ZERO
++               WDIF = ZERO
+                DO 190 J = 1, N
+-                  IF( WR( J ).NE.WR1( J ) .OR. WI( J ).NE.WI1( J ) )
+-     $               RESULT( 5 ) = ULPINV
++                  WNRM = MAX( WNRM, ABS( WR( J ) )+ABS( WI( J ) ),
++     $                        ABS( WR1( J ) )+ABS( WI1( J ) ) )
++                  WDIF = MAX( WDIF, ABS( WR( J )-WR1( J ) )+
++     $                        ABS( WI( J )-WI1( J ) ) )
+   190          CONTINUE
++               RESULT( 5 ) = MAX( RESULT( 5 ), WDIF /
++     $                       MAX( UNFL, ULP*REAL( N )*
++     $                       MAX( WNRM, WDIF ) ) )
+ *
+ *              Do Test (7)
+ *
+@@ -958,8 +979,7 @@
+      $      / ' 2 = | transpose(A) VL - VL W | / ( n |A| ulp ) ',
+      $      / ' 3 = | |VR(i)| - 1 | / ulp ',
+      $      / ' 4 = | |VL(i)| - 1 | / ulp ',
+-     $      / ' 5 = 0 if W same no matter if VR or VL computed,',
+-     $      ' 1/ulp otherwise', /
++     $      / ' 5 = | W - W(other JOBVL/JOBVR) | / ( n |W| ulp ) ', /
+      $      ' 6 = 0 if VR same no matter if VL computed,',
+      $      '  1/ulp otherwise', /
+      $      ' 7 = 0 if VL same no matter if VR computed,',
+diff --git a/TESTING/EIG/sdrvvx.f b/TESTING/EIG/sdrvvx.f
+index 035b22d..127da19 100644
+--- a/TESTING/EIG/sdrvvx.f
++++ b/TESTING/EIG/sdrvvx.f
+@@ -989,8 +989,7 @@
+      $      / ' 2 = | transpose(A) VL - VL W | / ( n |A| ulp ) ',
+      $      / ' 3 = | |VR(i)| - 1 | / ulp ',
+      $      / ' 4 = | |VL(i)| - 1 | / ulp ',
+-     $      / ' 5 = 0 if W same no matter if VR or VL computed,',
+-     $      ' 1/ulp otherwise', /
++     $      / ' 5 = | W - W(other JOBVL/JOBVR) | / ( n |W| ulp ) ', /
+      $      ' 6 = 0 if VR same no matter what else computed,',
+      $      '  1/ulp otherwise', /
+      $      ' 7 = 0 if VL same no matter what else computed,',
+diff --git a/TESTING/EIG/sget23.f b/TESTING/EIG/sget23.f
+index 8275781..d5bed1a 100644
+--- a/TESTING/EIG/sget23.f
++++ b/TESTING/EIG/sget23.f
+@@ -413,7 +413,7 @@
+      $                   J, JJ, KMIN
+       REAL               ABNRM, ABNRM1, EPS, SMLNUM, TNRM, TOL, TOLIN,
+      $                   ULP, ULPINV, V, VIMIN, VMAX, VMX, VRMIN, VRMX,
+-     $                   VTST
++     $                   VTST, WDIF, WNRM
+ *     ..
+ *     .. Local Arrays ..
+       CHARACTER          SENS( 2 )
+@@ -599,10 +599,17 @@
+ *
+ *        Do Test (5)
+ *
++         WNRM = ZERO
++         WDIF = ZERO
+          DO 60 J = 1, N
+-            IF( WR( J ).NE.WR1( J ) .OR. WI( J ).NE.WI1( J ) )
+-     $         RESULT( 5 ) = ULPINV
++            WNRM = MAX( WNRM, ABS( WR( J ) )+ABS( WI( J ) ),
++     $                  ABS( WR1( J ) )+ABS( WI1( J ) ) )
++            WDIF = MAX( WDIF, ABS( WR( J )-WR1( J ) )+
++     $                  ABS( WI( J )-WI1( J ) ) )
+    60    CONTINUE
++         RESULT( 5 ) = MAX( RESULT( 5 ), WDIF /
++     $                 MAX( SMLNUM, ULP*REAL( N )*
++     $                 MAX( WNRM, WDIF ) ) )
+ *
+ *        Do Test (8)
+ *
+@@ -649,10 +656,17 @@
+ *
+ *        Do Test (5) again
+ *
++         WNRM = ZERO
++         WDIF = ZERO
+          DO 90 J = 1, N
+-            IF( WR( J ).NE.WR1( J ) .OR. WI( J ).NE.WI1( J ) )
+-     $         RESULT( 5 ) = ULPINV
++            WNRM = MAX( WNRM, ABS( WR( J ) )+ABS( WI( J ) ),
++     $                  ABS( WR1( J ) )+ABS( WI1( J ) ) )
++            WDIF = MAX( WDIF, ABS( WR( J )-WR1( J ) )+
++     $                  ABS( WI( J )-WI1( J ) ) )
+    90    CONTINUE
++         RESULT( 5 ) = MAX( RESULT( 5 ), WDIF /
++     $                 MAX( SMLNUM, ULP*REAL( N )*
++     $                 MAX( WNRM, WDIF ) ) )
+ *
+ *        Do Test (6)
+ *
+@@ -708,10 +722,17 @@
+ *
+ *        Do Test (5) again
+ *
++         WNRM = ZERO
++         WDIF = ZERO
+          DO 140 J = 1, N
+-            IF( WR( J ).NE.WR1( J ) .OR. WI( J ).NE.WI1( J ) )
+-     $         RESULT( 5 ) = ULPINV
++            WNRM = MAX( WNRM, ABS( WR( J ) )+ABS( WI( J ) ),
++     $                  ABS( WR1( J ) )+ABS( WI1( J ) ) )
++            WDIF = MAX( WDIF, ABS( WR( J )-WR1( J ) )+
++     $                  ABS( WI( J )-WI1( J ) ) )
+   140    CONTINUE
++         RESULT( 5 ) = MAX( RESULT( 5 ), WDIF /
++     $                 MAX( SMLNUM, ULP*REAL( N )*
++     $                 MAX( WNRM, WDIF ) ) )
+ *
+ *        Do Test (7)
+ *
+diff --git a/TESTING/EIG/zdrgev.f b/TESTING/EIG/zdrgev.f
+index 7adf9ba..4c800f3 100644
+--- a/TESTING/EIG/zdrgev.f
++++ b/TESTING/EIG/zdrgev.f
+@@ -779,8 +779,14 @@
+             END IF
+ *
+             DO 120 J = 1, N
+-               IF( ALPHA( J ).NE.ALPHA1( J ) .OR. BETA( J ).NE.
+-     $             BETA1( J ) )RESULT( 5 ) = ULPINV
++               RESULT( 5 ) = MAX( RESULT( 5 ),
++     $             ABS( ALPHA( J ) - ALPHA1( J ) )
++     $             / MAX( ABS( ALPHA( J ) ), ABS( ALPHA1( J ) ),
++     $                    SAFMIN ) )
++               RESULT( 5 ) = MAX( RESULT( 5 ),
++     $             ABS( BETA( J ) - BETA1( J ) )
++     $             / MAX( ABS( BETA( J ) ), ABS( BETA1( J ) ),
++     $                    SAFMIN ) )
+   120       CONTINUE
+ *
+ *           Do test (6): Compute eigenvalues and left eigenvectors,
+@@ -799,8 +805,14 @@
+             END IF
+ *
+             DO 130 J = 1, N
+-               IF( ALPHA( J ).NE.ALPHA1( J ) .OR. BETA( J ).NE.
+-     $             BETA1( J ) )RESULT( 6 ) = ULPINV
++               RESULT( 6 ) = MAX( RESULT( 6 ),
++     $             ABS( ALPHA( J ) - ALPHA1( J ) )
++     $             / MAX( ABS( ALPHA( J ) ), ABS( ALPHA1( J ) ),
++     $                    SAFMIN ) )
++               RESULT( 6 ) = MAX( RESULT( 6 ),
++     $             ABS( BETA( J ) - BETA1( J ) )
++     $             / MAX( ABS( BETA( J ) ), ABS( BETA1( J ) ),
++     $                    SAFMIN ) )
+   130       CONTINUE
+ *
+             DO 150 J = 1, N
+@@ -826,8 +838,14 @@
+             END IF
+ *
+             DO 160 J = 1, N
+-               IF( ALPHA( J ).NE.ALPHA1( J ) .OR. BETA( J ).NE.
+-     $             BETA1( J ) )RESULT( 7 ) = ULPINV
++               RESULT( 7 ) = MAX( RESULT( 7 ),
++     $             ABS( ALPHA( J ) - ALPHA1( J ) )
++     $             / MAX( ABS( ALPHA( J ) ), ABS( ALPHA1( J ) ),
++     $                    SAFMIN ) )
++               RESULT( 7 ) = MAX( RESULT( 7 ),
++     $             ABS( BETA( J ) - BETA1( J ) )
++     $             / MAX( ABS( BETA( J ) ), ABS( BETA1( J ) ),
++     $                    SAFMIN ) )
+   160       CONTINUE
+ *
+             DO 180 J = 1, N
+diff --git a/TESTING/EIG/zdrgev3.f b/TESTING/EIG/zdrgev3.f
+index f445913..cde02b3 100644
+--- a/TESTING/EIG/zdrgev3.f
++++ b/TESTING/EIG/zdrgev3.f
+@@ -787,8 +787,14 @@
+             END IF
+ *
+             DO 120 J = 1, N
+-               IF( ALPHA( J ).NE.ALPHA1( J ) .OR. BETA( J ).NE.
+-     $             BETA1( J ) )RESULT( 5 ) = ULPINV
++               RESULT( 5 ) = MAX( RESULT( 5 ),
++     $             ABS( ALPHA( J ) - ALPHA1( J ) )
++     $             / MAX( ABS( ALPHA( J ) ), ABS( ALPHA1( J ) ),
++     $                    SAFMIN ) )
++               RESULT( 5 ) = MAX( RESULT( 5 ),
++     $             ABS( BETA( J ) - BETA1( J ) )
++     $             / MAX( ABS( BETA( J ) ), ABS( BETA1( J ) ),
++     $                    SAFMIN ) )
+   120       CONTINUE
+ *
+ *           Do test (6): Compute eigenvalues and left eigenvectors,
+@@ -807,8 +813,14 @@
+             END IF
+ *
+             DO 130 J = 1, N
+-               IF( ALPHA( J ).NE.ALPHA1( J ) .OR. BETA( J ).NE.
+-     $             BETA1( J ) )RESULT( 6 ) = ULPINV
++               RESULT( 6 ) = MAX( RESULT( 6 ),
++     $             ABS( ALPHA( J ) - ALPHA1( J ) )
++     $             / MAX( ABS( ALPHA( J ) ), ABS( ALPHA1( J ) ),
++     $                    SAFMIN ) )
++               RESULT( 6 ) = MAX( RESULT( 6 ),
++     $             ABS( BETA( J ) - BETA1( J ) )
++     $             / MAX( ABS( BETA( J ) ), ABS( BETA1( J ) ),
++     $                    SAFMIN ) )
+   130       CONTINUE
+ *
+             DO 150 J = 1, N
+@@ -834,8 +846,14 @@
+             END IF
+ *
+             DO 160 J = 1, N
+-               IF( ALPHA( J ).NE.ALPHA1( J ) .OR. BETA( J ).NE.
+-     $             BETA1( J ) )RESULT( 7 ) = ULPINV
++               RESULT( 7 ) = MAX( RESULT( 7 ),
++     $             ABS( ALPHA( J ) - ALPHA1( J ) )
++     $             / MAX( ABS( ALPHA( J ) ), ABS( ALPHA1( J ) ),
++     $                    SAFMIN ) )
++               RESULT( 7 ) = MAX( RESULT( 7 ),
++     $             ABS( BETA( J ) - BETA1( J ) )
++     $             / MAX( ABS( BETA( J ) ), ABS( BETA1( J ) ),
++     $                    SAFMIN ) )
+   160       CONTINUE
+ *
+             DO 180 J = 1, N
+diff --git a/TESTING/EIG/zdrvev.f b/TESTING/EIG/zdrvev.f
+index ca410f4..1f5a945 100644
+--- a/TESTING/EIG/zdrvev.f
++++ b/TESTING/EIG/zdrvev.f
+@@ -428,7 +428,7 @@
+      $                   JTYPE, MTYPES, N, NERRS, NFAIL, NMAX, NNWORK,
+      $                   NTEST, NTESTF, NTESTT
+       DOUBLE PRECISION   ANORM, COND, CONDS, OVFL, RTULP, RTULPI, TNRM,
+-     $                   ULP, ULPINV, UNFL, VMX, VRMX, VTST
++     $                   ULP, ULPINV, UNFL, VMX, VRMX, VTST, WDIF, WNRM
+ *     ..
+ *     .. Local Arrays ..
+       INTEGER            IDUMMA( 1 ), IOLDSD( 4 ), KCONDS( MAXTYP ),
+@@ -798,10 +798,15 @@
+ *
+ *              Do Test (5)
+ *
++               WNRM = ZERO
++               WDIF = ZERO
+                DO 150 J = 1, N
+-                  IF( W( J ).NE.W1( J ) )
+-     $               RESULT( 5 ) = ULPINV
++                  WNRM = MAX( WNRM, ABS( W( J ) ), ABS( W1( J ) ) )
++                  WDIF = MAX( WDIF, ABS( W( J )-W1( J ) ) )
+   150          CONTINUE
++               RESULT( 5 ) = MAX( RESULT( 5 ), WDIF /
++     $                       MAX( UNFL, ULP*DBLE( N )*
++     $                       MAX( WNRM, WDIF ) ) )
+ *
+ *              Compute eigenvalues and right eigenvectors, and test them
+ *
+@@ -818,10 +823,15 @@
+ *
+ *              Do Test (5) again
+ *
++               WNRM = ZERO
++               WDIF = ZERO
+                DO 160 J = 1, N
+-                  IF( W( J ).NE.W1( J ) )
+-     $               RESULT( 5 ) = ULPINV
++                  WNRM = MAX( WNRM, ABS( W( J ) ), ABS( W1( J ) ) )
++                  WDIF = MAX( WDIF, ABS( W( J )-W1( J ) ) )
+   160          CONTINUE
++               RESULT( 5 ) = MAX( RESULT( 5 ), WDIF /
++     $                       MAX( UNFL, ULP*DBLE( N )*
++     $                       MAX( WNRM, WDIF ) ) )
+ *
+ *              Do Test (6)
+ *
+@@ -847,10 +857,15 @@
+ *
+ *              Do Test (5) again
+ *
++               WNRM = ZERO
++               WDIF = ZERO
+                DO 190 J = 1, N
+-                  IF( W( J ).NE.W1( J ) )
+-     $               RESULT( 5 ) = ULPINV
++                  WNRM = MAX( WNRM, ABS( W( J ) ), ABS( W1( J ) ) )
++                  WDIF = MAX( WDIF, ABS( W( J )-W1( J ) ) )
+   190          CONTINUE
++               RESULT( 5 ) = MAX( RESULT( 5 ), WDIF /
++     $                       MAX( UNFL, ULP*DBLE( N )*
++     $                       MAX( WNRM, WDIF ) ) )
+ *
+ *              Do Test (7)
+ *
+@@ -931,8 +946,7 @@
+      $      / ' 2 = | conj-trans(A) VL - VL conj-trans(W) | /',
+      $      ' ( n |A| ulp ) ', / ' 3 = | |VR(i)| - 1 | / ulp ',
+      $      / ' 4 = | |VL(i)| - 1 | / ulp ',
+-     $      / ' 5 = 0 if W same no matter if VR or VL computed,',
+-     $      ' 1/ulp otherwise', /
++     $      / ' 5 = | W - W(other JOBVL/JOBVR) | / ( n |W| ulp ) ', /
+      $      ' 6 = 0 if VR same no matter if VL computed,',
+      $      '  1/ulp otherwise', /
+      $      ' 7 = 0 if VL same no matter if VR computed,',
+diff --git a/TESTING/EIG/zdrvvx.f b/TESTING/EIG/zdrvvx.f
+index f5dfa98..7cb0605 100644
+--- a/TESTING/EIG/zdrvvx.f
++++ b/TESTING/EIG/zdrvvx.f
+@@ -968,8 +968,7 @@
+      $      / ' 2 = | transpose(A) VL - VL W | / ( n |A| ulp ) ',
+      $      / ' 3 = | |VR(i)| - 1 | / ulp ',
+      $      / ' 4 = | |VL(i)| - 1 | / ulp ',
+-     $      / ' 5 = 0 if W same no matter if VR or VL computed,',
+-     $      ' 1/ulp otherwise', /
++     $      / ' 5 = | W - W(other JOBVL/JOBVR) | / ( n |W| ulp ) ', /
+      $      ' 6 = 0 if VR same no matter what else computed,',
+      $      '  1/ulp otherwise', /
+      $      ' 7 = 0 if VL same no matter what else computed,',
+diff --git a/TESTING/EIG/zget23.f b/TESTING/EIG/zget23.f
+index fc48a5e..d09900d 100644
+--- a/TESTING/EIG/zget23.f
++++ b/TESTING/EIG/zget23.f
+@@ -403,7 +403,7 @@
+      $                   J, JJ, KMIN
+       DOUBLE PRECISION   ABNRM, ABNRM1, EPS, SMLNUM, TNRM, TOL, TOLIN,
+      $                   ULP, ULPINV, V, VMAX, VMX, VRICMP, VRIMIN,
+-     $                   VRMX, VTST
++     $                   VRMX, VTST, WDIF, WNRM
+       COMPLEX*16         CTMP
+ *     ..
+ *     .. Local Arrays ..
+@@ -579,10 +579,15 @@
+ *
+ *        Do Test (5)
+ *
++         WNRM = ZERO
++         WDIF = ZERO
+          DO 60 J = 1, N
+-            IF( W( J ).NE.W1( J ) )
+-     $         RESULT( 5 ) = ULPINV
++            WNRM = MAX( WNRM, ABS( W( J ) ), ABS( W1( J ) ) )
++            WDIF = MAX( WDIF, ABS( W( J )-W1( J ) ) )
+    60    CONTINUE
++         RESULT( 5 ) = MAX( RESULT( 5 ), WDIF /
++     $                 MAX( SMLNUM, ULP*DBLE( N )*
++     $                 MAX( WNRM, WDIF ) ) )
+ *
+ *        Do Test (8)
+ *
+@@ -629,10 +634,15 @@
+ *
+ *        Do Test (5) again
+ *
++         WNRM = ZERO
++         WDIF = ZERO
+          DO 90 J = 1, N
+-            IF( W( J ).NE.W1( J ) )
+-     $         RESULT( 5 ) = ULPINV
++            WNRM = MAX( WNRM, ABS( W( J ) ), ABS( W1( J ) ) )
++            WDIF = MAX( WDIF, ABS( W( J )-W1( J ) ) )
+    90    CONTINUE
++         RESULT( 5 ) = MAX( RESULT( 5 ), WDIF /
++     $                 MAX( SMLNUM, ULP*DBLE( N )*
++     $                 MAX( WNRM, WDIF ) ) )
+ *
+ *        Do Test (6)
+ *
+@@ -688,10 +698,15 @@
+ *
+ *        Do Test (5) again
+ *
++         WNRM = ZERO
++         WDIF = ZERO
+          DO 140 J = 1, N
+-            IF( W( J ).NE.W1( J ) )
+-     $         RESULT( 5 ) = ULPINV
++            WNRM = MAX( WNRM, ABS( W( J ) ), ABS( W1( J ) ) )
++            WDIF = MAX( WDIF, ABS( W( J )-W1( J ) ) )
+   140    CONTINUE
++         RESULT( 5 ) = MAX( RESULT( 5 ), WDIF /
++     $                 MAX( SMLNUM, ULP*DBLE( N )*
++     $                 MAX( WNRM, WDIF ) ) )
+ *
+ *        Do Test (7)
+ *
+diff --git a/TESTING/dgd.in b/TESTING/dgd.in
+index 18a905d..67726ea 100644
+--- a/TESTING/dgd.in
++++ b/TESTING/dgd.in
+@@ -4,7 +4,8 @@ DGS               Data for the Real Nonsymmetric Schur Form Driver
+ 1 1 1 2 1         Parameters NB, NBMIN, NXOVER, NS, NBCOL
+ 10                Threshold for test ratios
+ .TRUE.            Put T to test the error exits
+-0                 Code to interpret the seed
++2                 Code to interpret the seed
++1234 5678 9012 3456
+ DGS 26            Test all 26 matrix types
+ DGV               Data for the Real Nonsymmetric Eigenvalue Problem Driver
+ 6                 Number of matrix dimensions
+diff --git a/TESTING/se2.in b/TESTING/se2.in
+index e20649c..774f21d 100644
+--- a/TESTING/se2.in
++++ b/TESTING/se2.in
+@@ -5,7 +5,7 @@ SE2:  Data file for testing Symmetric Eigenvalue Problem routines
+ 1 3  3  3 10                      Values of NB (blocksize)
+ 2 2  2  2  2                      Values of NBMIN (minimum blocksize)
+ 1 0  5  9  1                      Values of NX (crossover point)
+-50.0                              Threshold value
++60.0                              Threshold value (theoretical limit ~500, empirically reached limit ~170, increase if necessary)
+ T                                 Put T to test the LAPACK routines
+ T                                 Put T to test the driver routines
+ T                                 Put T to test the error exits
+diff --git a/TESTING/sep.in b/TESTING/sep.in
+index 7f9f54f..99b47c0 100644
+--- a/TESTING/sep.in
++++ b/TESTING/sep.in
+@@ -5,7 +5,7 @@ SEP:  Data file for testing Symmetric Eigenvalue Problem routines
+ 1 3  3  3 10                      Values of NB (blocksize)
+ 2 2  2  2  2                      Values of NBMIN (minimum blocksize)
+ 1 0  5  9  1                      Values of NX (crossover point)
+-50.0                              Threshold value
++60.0                              Threshold value (theoretical limit ~500, empirically reached limit ~170, increase if necessary)
+ T                                 Put T to test the LAPACK routines
+ T                                 Put T to test the driver routines
+ T                                 Put T to test the error exits

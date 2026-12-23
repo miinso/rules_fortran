@@ -61,8 +61,29 @@ print("\n--- Summary ---")
 print(f"Tests run: {tests_run}")
 print(f"Tests failed: {tests_failed}")
 
+# a crash leaves no failure line behind, so the program must also reach its end
+finished = result.returncode == 0 and ('End of tests' in output or 'Test completed.' in output)
+if not finished:
+    print(f"ERROR: the program did not finish, exit code {result.returncode}")
+
+# some failures have no count, the drivers only put them in words:
+# "Error in SLALN2: RMAX = ...", "Error code from ...", "TESTS FAILED"
+in_words = re.compile(
+    r'Error in |Failure in |Error code from|Error\(s\)|error messages? recorded|failed the tests|failed test'
+    r'|fail the threshold|inconsistent|Bits of error|FAILED|Invalid input|input errors|do not match'
+    # the balance tests give numbers and no verdict
+    r'|(info is not (0|zero)|ILO or IHI (is )?wrong) *= *[1-9]'
+)
+other_failures = [line.strip() for line in output.splitlines() if in_words.search(line)]
+# the same for their largest error. gebal compares with old values, and no compiler gives those
+largest = re.search(r'largest test error += +(\S+)', output)
+if largest and 'GEBAL' not in output and not float(largest.group(1).replace('D', 'E')) < 20:
+    other_failures.append(largest.group(0))
+for line in other_failures:
+    print(f"ERROR: {line}")
+
 # Return non-zero exit code if any failures
-if tests_failed > 0 or has_illegal or has_info_error:
+if tests_failed > 0 or has_illegal or has_info_error or other_failures or not finished:
     if has_illegal:
         print("ERROR: Illegal operation detected")
     if has_info_error:

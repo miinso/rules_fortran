@@ -67,6 +67,12 @@ http_archive(
 http_archive(
     name = "lapack",
     build_file = "//lapack:lapack.BUILD",
+    # fixes that upstream made after 3.12.1. discard with the next release (Reference-LAPACK/lapack):
+    # pull 1131: cgeqp3rk and zgeqp3rk may find rank 0 in a full-rank matrix
+    # pull 1187, 1346: a matrix and a limit that are too strict (dgd, csep, cse2)
+    # pull 1297, 1401: bit-equal eigenvalues, which arm64 does not give (cgd, zgd, ced, zed)
+    patch_args = ["-p1"],
+    patches = ["//lapack:upstream-fixes.patch"],
     sha256 = "2ca6407a001a474d4d4d35f3a61550156050c48016d949f0da0529c0aa052422",
     strip_prefix = "lapack-3.12.1",
     url = "https://github.com/Reference-LAPACK/lapack/archive/refs/tags/v3.12.1.tar.gz",
