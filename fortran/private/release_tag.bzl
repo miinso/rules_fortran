@@ -1,4 +1,18 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Reading a flang-releases tag."""
+
+def release_tag(version):
+    """The release tag of a version that may lack its v.
+
+    Args:
+        version: like "21.1.8" or "v21.1.8.bcr.1"
+
+    Returns:
+        the tag, like "v21.1.8"
+    """
+    return "v" + version if version[:1].isdigit() else version
 
 def llvm_version(tag):
     """The LLVM version a release tag names.

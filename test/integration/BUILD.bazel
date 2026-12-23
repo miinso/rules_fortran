@@ -1,3 +1,6 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 load("//test/integration:rules_fortran_integration_test.bzl", "rules_fortran_integration_test")
 
 exports_files(
@@ -16,6 +19,16 @@ rules_fortran_integration_test(
         "requires-network",
     ],
     test_script = "basic_test.sh",
+)
+
+rules_fortran_integration_test(
+    name = "flang_version_test",
+    size = "large",
+    tags = [
+        "manual",
+        "requires-network",
+    ],
+    test_script = "flang_version_test.sh",
 )
 
 rules_fortran_integration_test(

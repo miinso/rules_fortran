@@ -14,37 +14,20 @@ PLATFORMS = {
     "windows_x86_64": "x86_64-pc-windows-msvc",
 }
 
-def _get_platform_info(repository_ctx):
-    """Determine the current platform and return target triple."""
+def _host_platform(repository_ctx):
+    """The key in PLATFORMS of the machine that bazel runs on."""
     os_name = repository_ctx.os.name.lower()
     arch = repository_ctx.os.arch.lower()
 
-    arch_map = {
-        "aarch64": "arm64",
-        "amd64": "x86_64",
-        "arm64": "arm64",
-        "x64": "x86_64",
-        "x86_64": "x86_64",
-    }
-    normalized_arch = arch_map.get(arch, arch)
+    for prefix, name in {"linux": "linux", "mac": "macos", "windows": "windows"}.items():
+        if os_name.startswith(prefix):
+            os_name = name
+    arch = {"amd64": "x86_64", "arm64": "aarch64", "x64": "x86_64"}.get(arch, arch)
 
-    if "linux" in os_name:
-        if normalized_arch == "x86_64":
-            return "x86_64-unknown-linux-gnu", "linux", normalized_arch
-        elif normalized_arch == "arm64":
-            return "aarch64-unknown-linux-gnu", "linux", normalized_arch
-    elif "mac" in os_name or "darwin" in os_name:
-        if normalized_arch == "x86_64":
-            return "x86_64-apple-darwin", "macos", normalized_arch
-        elif normalized_arch == "arm64":
-            return "arm64-apple-darwin", "macos", normalized_arch
-    elif "windows" in os_name:
-        if normalized_arch == "x86_64":
-            return "x86_64-pc-windows-msvc", "windows", normalized_arch
-        elif normalized_arch == "arm64":
-            return "aarch64-pc-windows-msvc", "windows", normalized_arch
-
-    fail("Unsupported platform: {} {}".format(os_name, arch))
+    platform = "{}_{}".format(os_name, arch)
+    if platform not in PLATFORMS:
+        fail("no flang for this machine: {}. there is one for {}".format(platform, ", ".join(PLATFORMS.keys())))
+    return platform
 
 def _create_build_file(repository_ctx):
     """Create BUILD.bazel for the Flang repository."""
@@ -85,6 +68,14 @@ filegroup(
     srcs = glob(["**/*"]),
 )
 
+# llvm 20 has the fortran runtime in lib/, in two parts. the first uses the second,
+# so the order counts, and a single glob would sort them
+_LLVM_20_RUNTIME = [
+    lib
+    for name in ["FortranRuntime", "FortranDecimal"]
+    for lib in glob(["lib/lib{}.a".format(name)], allow_empty = True)
+]
+
 filegroup(
     name = "runtime_libraries",
     srcs = select({
@@ -95,14 +86,14 @@ filegroup(
         "@platforms//os:macos": glob([
             "lib/clang/*/lib/*/libflang_rt.runtime.a",
             "lib/clang/*/lib/*/libclang_rt.osx.a",
-        ], allow_empty = True),
+        ], allow_empty = True) + _LLVM_20_RUNTIME,
         "@platforms//os:linux": glob([
             "lib/clang/*/lib/*/libflang_rt.runtime.a",
             "lib/clang/*/lib/*/libclang_rt.builtins.a",
         ], exclude = [
             "lib/clang/*/lib/i386*/**",
             "lib/clang/*/lib/*-i386/**",
-        ], allow_empty = True),
+        ], allow_empty = True) + _LLVM_20_RUNTIME,
         "//conditions:default": [],
     }),
 )
@@ -126,6 +117,8 @@ filegroup(
     }.items()
 ]
 
+# not the one of llvm 20, in lib/: that flang lays out arrays for 64 bits, and a
+# program that links has wrong results
 filegroup(
     name = "wasm32_runtime_libraries",
     srcs = glob([
@@ -140,7 +133,11 @@ exports_files(
 
 def _flang_repository_impl(repository_ctx):
     """Download Flang from GitHub releases."""
-    target_triple, os_type, _ = _get_platform_info(repository_ctx)
+
+    # not the host's: with remote execution the compiler may run on another system
+    platform = repository_ctx.attr.platform
+    target_triple = PLATFORMS[platform]
+    os_type = platform.partition("_")[0]
 
     version = repository_ctx.attr.version
 
@@ -168,7 +165,7 @@ def _flang_repository_impl(repository_ctx):
 
     sha256 = repository_ctx.attr.sha256.get(target_triple, "")
     if not sha256:
-        fail("no sha256 for %s @ %s -- add to _CHECKSUMS or provide via tag" % (target_triple, version))
+        fail("the sha256 of flang.version has no entry for {}".format(target_triple))
 
     repository_ctx.download_and_extract(
         url = url,
@@ -181,6 +178,7 @@ def _flang_repository_impl(repository_ctx):
 _flang_repository = repository_rule(
     implementation = _flang_repository_impl,
     attrs = {
+        "platform": attr.string(mandatory = True, values = PLATFORMS.keys()),
         "repo_name": attr.string(mandatory = True),
         "repo_owner": attr.string(mandatory = True),
         "sha256": attr.string_dict(default = {}),
@@ -191,22 +189,7 @@ _flang_repository = repository_rule(
 
 def _flang_host_alias_impl(repository_ctx):
     """Create an alias repository pointing to the host platform's flang."""
-    _, os_type, arch = _get_platform_info(repository_ctx)
-
-    # Map to platform name
-    if os_type == "linux" and arch == "x86_64":
-        platform = "linux_x86_64"
-    elif os_type == "linux" and arch == "arm64":
-        platform = "linux_aarch64"
-    elif os_type == "macos" and arch == "x86_64":
-        platform = "macos_x86_64"
-    elif os_type == "macos" and arch == "arm64":
-        platform = "macos_aarch64"
-    elif os_type == "windows" and arch == "x86_64":
-        platform = "windows_x86_64"
-    else:
-        fail("Unsupported platform: {} {}".format(os_type, arch))
-
+    platform = _host_platform(repository_ctx)
     base_name = repository_ctx.attr.base_name
 
     # Create BUILD.bazel with aliases to the platform-specific repo
@@ -261,7 +244,7 @@ def _find_macos_sdk(repository_ctx):
     return ""
 
 def _macos_sdk_impl(repository_ctx):
-    # not _get_platform_info: that fails on hosts without a flang tarball, and
+    # not _host_platform: that fails on hosts without a flang archive, and
     # this repo is loaded for every fortran target
     os_name = repository_ctx.os.name.lower()
     is_macos = "mac" in os_name or "darwin" in os_name
@@ -272,35 +255,45 @@ def _macos_sdk_impl(repository_ctx):
     if settings and settings.exists:
         repository_ctx.watch(settings)
 
+    llvm_major = int(llvm_version(repository_ctx.attr.flang_version).partition(".")[0])
     repository_ctx.file("BUILD.bazel", 'exports_files(["sdk.bzl"])\n')
-    repository_ctx.file("sdk.bzl", '"""The macOS SDK found on this host ("" elsewhere)."""\n\nMACOS_SDK = {}\n'.format(repr(sdk)))
+    repository_ctx.file("sdk.bzl", """\"\"\"What the macOS toolchains need to know about this host and its flang.\"\"\"
+
+# "" on other systems
+MACOS_SDK = {sdk}
+
+# flang 20 does not know -mmacosx-version-min=
+FLANG_TAKES_MINIMUM_OS = {takes_minimum_os}
+""".format(sdk = repr(sdk), takes_minimum_os = llvm_major > 20))
 
 _macos_sdk = repository_rule(
     implementation = _macos_sdk_impl,
+    attrs = {"flang_version": attr.string(mandatory = True)},
     doc = "Finds the host's macOS SDK for the mac toolchains. Empty on other hosts.",
     local = True,
 )
 
 def flang_register_toolchains(
-        name = "flang",
-        version = "v21.1.8",
-        repo_owner = "miinso",
-        repo_name = "flang-releases",
-        url_template = None,
-        sha256 = {}):
+        name,
+        version,
+        repo_owner,
+        repo_name,
+        sha256,
+        url_template = None):
     """Register Flang toolchains for all supported platforms.
 
     Args:
-        name: Base name for repositories (default: "flang")
-        version: Flang version tag (default: "v21.1.8")
-        repo_owner: GitHub repository owner (default: "miinso")
-        repo_name: GitHub repository name (default: "flang-releases")
+        name: Base name for repositories
+        version: Flang version tag
+        repo_owner: GitHub repository owner
+        repo_name: GitHub repository name
+        sha256: SHA256 checksums per target triple
         url_template: Custom URL template (optional)
-        sha256: SHA256 checksums per target triple (optional)
     """
     for platform_name in PLATFORMS.keys():
         _flang_repository(
             name = "{}_{}".format(name, platform_name),
+            platform = platform_name,
             version = version,
             repo_owner = repo_owner,
             repo_name = repo_name,
@@ -315,4 +308,4 @@ def flang_register_toolchains(
     )
 
     # the host's macos sdk (@flang_macos_sdk//:sdk.bzl)
-    _macos_sdk(name = "{}_macos_sdk".format(name))
+    _macos_sdk(name = "{}_macos_sdk".format(name), flang_version = version)
