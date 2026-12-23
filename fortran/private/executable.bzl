@@ -1,3 +1,6 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Shared implementation of the executable rules (fortran_binary, fortran_test)."""
 
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
@@ -231,6 +234,6 @@ EXECUTABLE_ATTRS = COMPILE_ATTRS | {
               "Values may use `$(location)` of targets in `data`.",
     ),
     "linkopts": attr.string_list(
-        doc = "Additional linker options.",
+        doc = "Additional linker options. One entry is one argument: it is not split at blanks, and its quotes stay.",
     ),
 }

@@ -19,12 +19,14 @@ _PREPROCESSED_EXTENSIONS = ["F", "F90", "F95", "F03", "F08"]
 # attrs of every rule that compiles sources (fortran_library, fortran_binary, fortran_test)
 COMPILE_ATTRS = {
     "copts": attr.string_list(
-        doc = "Additional compiler options.",
+        doc = "Additional compiler options. They come after the compiler_flags of the toolchain, so they win over those. " +
+              "One entry is one argument: it is not split at blanks, and its quotes stay.",
     ),
     "defines": attr.string_list(
         doc = "Preprocessor defines (e.g., ['_OPENMP', 'USE_MPI']). They apply to this target's " +
               "preprocessed sources only: those with an uppercase extension (.F, .F90, ...), " +
-              "or every source when copts turn the preprocessor on (-cpp).",
+              "or every source when copts turn the preprocessor on (-cpp). " +
+              "One entry is one argument, so a string needs one pair of quotes: 'NAME=\"two words\"'.",
     ),
     "deps": attr.label_list(
         providers = [[FortranInfo], [CcInfo]],
