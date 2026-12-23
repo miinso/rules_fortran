@@ -15,6 +15,8 @@ basic/
 <<< @/../examples/basic/hello.f90{fortran}
 
 ```starlark
+load("@rules_fortran//fortran:defs.bzl", "fortran_test")
+
 fortran_test(
     name = "hello",
     srcs = ["hello.f90"],
@@ -44,9 +46,13 @@ basic/
 
 <<< @/../examples/basic/statistics.f90{fortran}
 
+<<< @/../examples/basic/io_module.f90{fortran}
+
 <<< @/../examples/basic/main.f90{fortran}
 
 ```starlark
+load("@rules_fortran//fortran:defs.bzl", "fortran_library", "fortran_test")
+
 fortran_library(
     name = "math_lib",
     srcs = [
@@ -98,6 +104,8 @@ basic/
 <<< @/../examples/basic/use_include.f90{fortran}
 
 ```starlark
+load("@rules_fortran//fortran:defs.bzl", "fortran_test")
+
 fortran_test(
     name = "constants",
     srcs = ["use_include.f90"],

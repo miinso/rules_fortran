@@ -87,7 +87,9 @@ This directory also includes the full [LAPACK test suite from Netlib](https://ww
 bazel test //lapack:all
 ```
 
-Individual tests across all precisions ([#20](https://github.com/miinso/rules_fortran/issues/20)):
+Several tests are too strict for a CPU with fused multiply-add. On Linux ARM64 run the suite with `-c opt`, or `ced` and `sec` fail. On macOS ARM64 `cnep`, `ded`, `ced` and `zed` fail with `-c opt`, and all pass with `-ffp-contract=off`.
+
+Individual tests across all precisions on macOS x86_64, November 2025. Linux x86_64 had 2 numerical errors, Windows 3 and one other error ([#20](https://github.com/miinso/rules_fortran/issues/20)):
 
 ```
                         -->   LAPACK TESTING SUMMARY  <--
