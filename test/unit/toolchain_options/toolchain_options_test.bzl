@@ -1,8 +1,11 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Unit tests for fortran_toolchain options, using toolchains whose tools are never run."""
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test", "test_suite")
 load("@rules_testing//lib:truth.bzl", "matching")
-load("@rules_testing//lib:util.bzl", "util")
+load("@rules_testing//lib:util.bzl", "TestingAspectInfo", "util")
 load("//fortran:defs.bzl", "fortran_binary", "fortran_library")
 load("//fortran:toolchain.bzl", "fortran_toolchain", "fortran_toolchain_alias")
 
@@ -28,7 +31,7 @@ def _fixtures():
         dbg_compiler_flags = ["-custom-dbg"],
         linker = "fake_tool.sh",
         linker_flags = ["-custom-link"],
-        module_flag_format = "-module={}",
+        module_flag_format = "-module  {} ",  # more blanks than words
         opt_compiler_flags = ["-custom-opt"],
         preprocessor_flag = "-fpp",
         preprocessor_flags = ["-DFROM_TOOLCHAIN"],
@@ -47,12 +50,24 @@ def _fixtures():
 
 # ----- then-steps -----
 
+def _expect_module_flag_of_two_words(env, target, mnemonic, directory):
+    # the flag and the directory are two arguments
+    argv = [a.argv for a in target[TestingAspectInfo].actions if a.mnemonic == mnemonic][0]
+    after_flag = [argv[k + 1] for k in range(len(argv) - 1) if argv[k] == "-module"]
+    env.expect.that_collection(after_flag, expr = "arguments after -module").contains_exactly_predicates([
+        matching.contains(directory),
+    ])
+    env.expect.that_collection(argv).not_contains("")
+
+def _module_pass_uses_module_flag(env, target):
+    _expect_module_flag_of_two_words(env, target, "FortranModules", "_module_pass/modules")
+
 def _compile_line_uses_toolchain_settings(env, target):
     compile_line = env.expect.that_target(target).action_named("FortranCompile").argv()
     compile_line.contains_at_least(["-custom-compile", "-fpp", "-DFROM_TOOLCHAIN"])
     compile_line.not_contains("-cpp")
-    compile_line.contains_predicate(matching.str_startswith("-module="))
     compile_line.not_contains_predicate(matching.str_startswith("-J"))
+    _expect_module_flag_of_two_words(env, target, "FortranCompile", "_modules/")
 
 def _link_line_has_toolchain_flag(env, target):
     env.expect.that_target(target).action_named("FortranLink").argv().contains("-custom-link")
@@ -99,11 +114,11 @@ def _mode_flags_test(name, mode, present, absent, toolchain_settings = None):
 # ----- scenarios -----
 
 # Scenario: toolchain compile settings reach the compiler
-# Given a toolchain with its own compiler flags, preprocessor flag and module flag format
+# Given a toolchain with its own compiler flags, preprocessor flag and module flag of two words, with blanks to spare
 # When Bazel analyzes a library with a preprocessed source under that toolchain
 # Then the compile line carries the toolchain's compiler and preprocessor flags
-# And the compile line names the module directory in the toolchain's format
-# And the compile line holds neither -cpp nor a -J flag
+# And the compile line has the toolchain's module flag and then the module directory
+# And the compile line holds neither -cpp nor a -J flag, and no empty argument
 def _test_toolchain_compile_settings_reach_compiler(name):
     util.helper_target(
         fortran_library,
@@ -114,6 +129,26 @@ def _test_toolchain_compile_settings_reach_compiler(name):
     analysis_test(
         name = name,
         impl = _compile_line_uses_toolchain_settings,
+        target = name + "_lib",
+        config_settings = _WITH_CUSTOM_TOOLCHAIN,
+    )
+
+# Scenario: the module flag of the toolchain reaches the module pass
+# Given a toolchain with a module flag of two words, with blanks to spare
+# When Bazel analyzes a library of two sources under that toolchain
+# Then the command of the module pass has the flag and then the module directory, and no empty argument
+def _test_toolchain_module_flag_reaches_module_pass(name):
+    util.helper_target(
+        fortran_library,
+        name = name + "_lib",
+        srcs = [
+            "dep.f90",
+            "main.f90",
+        ],
+    )
+    analysis_test(
+        name = name,
+        impl = _module_pass_uses_module_flag,
         target = name + "_lib",
         config_settings = _WITH_CUSTOM_TOOLCHAIN,
     )
@@ -213,6 +248,7 @@ def toolchain_options_test_suite(name):
         name = name,
         tests = [
             _test_toolchain_compile_settings_reach_compiler,
+            _test_toolchain_module_flag_reaches_module_pass,
             _test_toolchain_link_flags_reach_linker,
             _test_toolchain_alias_follows_resolution,
             _test_fastbuild_adds_no_mode_flags,

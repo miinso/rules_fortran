@@ -88,6 +88,12 @@ def _output_stem(ctx, src):
     # blanks and quotes would need quoting in the archive's param file
     return "".join([c if c.isalnum() or c in "_-+./" else "_" for c in stem.elems()])
 
+def _module_flag(toolchain, module_dir):
+    """The arguments that make the compiler write its module files into module_dir."""
+
+    # two arguments for a format like "-module {}", whatever the path holds
+    return [word.format(module_dir.path) for word in toolchain.module_flag_format.split(" ") if word]
+
 def _cpp_from_copts(copts):
     """Whether copts turn the preprocessor on for every source (the last -cpp / -nocpp wins)."""
     on = False
@@ -404,7 +410,7 @@ def _module_pass(ctx, toolchain, srcs, modules_from_deps):
     if _cpp_from_copts(ctx.attr.copts) or [src for src in srcs if _needs_preprocessing(src)]:
         args.add_all(toolchain.preprocessor_flags)
         args.add_all(ctx.attr.defines, format_each = "-D%s")
-    args.add(toolchain.module_flag_format.format(module_dir.path))
+    args.add_all(_module_flag(toolchain, module_dir))
 
     # the target's own modules before any dep's: the compiler searches -I
     # dirs before the -J one, so a dep's module of the same name would win
@@ -475,7 +481,7 @@ def compile_fortran(ctx, toolchain, src, modules, copts, defines = [], includes 
     _add_source_flags(args, toolchain, src, copts, defines)
 
     # Module output directory - where this compilation writes .mod files
-    args.add(toolchain.module_flag_format.format(module_output_dir.path))
+    args.add_all(_module_flag(toolchain, module_output_dir))
 
     # Module search paths from dependencies.
     # the depset is expanded at execution time, so a large dependency graph

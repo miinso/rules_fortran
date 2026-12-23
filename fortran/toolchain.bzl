@@ -1,3 +1,6 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Fortran toolchain definitions."""
 
 load("@bazel_tools//tools/cpp:toolchain_utils.bzl", "find_cpp_toolchain")
@@ -210,6 +213,7 @@ fortran_toolchain = rule(
         "module_flag_format": attr.string(
             default = "-J{}",
             doc = "Format string for the flag that sets the module output directory. Use {} as placeholder for the path. " +
+                  "A blank splits it into two arguments, as in `-module {}`. " +
                   "The compiler must have such a flag: each source writes its .mod files into its own directory.",
         ),
         "opt_compiler_flags": attr.string_list(
