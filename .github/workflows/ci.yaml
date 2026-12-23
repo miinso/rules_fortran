@@ -1,3 +1,6 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 name: CI
 
 on:
@@ -26,7 +29,7 @@ jobs:
           - macos-15-intel
           - macos-latest
           - windows-latest
-        bazel: ['7.x', '8.x', '9.x']
+        bazel: ['8.x', '9.x', '10.x']
         include:
           - os: ubuntu-latest
             name: Linux x86_64
@@ -41,7 +44,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     name: ${{ matrix.name }} (Bazel ${{ matrix.bazel }})
     env:
-      USE_BAZEL_VERSION: ${{ matrix.bazel }}
+      # 10.x has no release yet: 10.* takes the candidates too. drop this once
+      # 10.0.0 is out. the job keeps its name, which branch protection asks for
+      USE_BAZEL_VERSION: ${{ matrix.bazel == '10.x' && '10.*' || matrix.bazel }}
       MSYS_NO_PATHCONV: 1
     defaults:
       run:
@@ -81,8 +86,6 @@ jobs:
 
   docs:
     runs-on: ubuntu-latest
-    env:
-      USE_BAZEL_VERSION: 8.x
     steps:
       - uses: actions/checkout@v7
       - uses: bazel-contrib/setup-bazel@0.19.2

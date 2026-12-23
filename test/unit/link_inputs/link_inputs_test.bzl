@@ -1,3 +1,6 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Unit tests for what the executable rules put on the link line."""
 
 load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
@@ -264,16 +267,12 @@ def _test_alwayslink_fortran_library_links_whole(name):
 def _test_shared_only_dependency_loads_at_run_time(name):
     # not on windows: a dll cannot be linked without its import library
     # macos: a dylib records its own load path, and the loader uses that, not
-    # the rpath, unless it starts with @rpath. bazel 8+ sets it, 7.x does not
+    # the rpath, unless it starts with @rpath. bazel links it that way
     shared_lib = "lib{}_impl.so".format(name)
     util.helper_target(
         cc_binary,
         name = shared_lib,
         srcs = ["shared.c"],
-        linkopts = select({
-            "@platforms//os:macos": ["-Wl,-install_name,@rpath/" + shared_lib],
-            "//conditions:default": [],
-        }),
         linkshared = True,
         target_compatible_with = _NOT_WINDOWS,
     )

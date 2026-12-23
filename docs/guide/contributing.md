@@ -33,7 +33,7 @@ bazel build //wasm:hello_wasm //wasm:full_wasm //wasm:omp_hello_wasm
 - 9 BLAS tests -- from-source Netlib Level 1/2/3, all precisions (s/d/c/z)
 - 97 LAPACK tests -- from-source Netlib LIN, EIG, DMD, mixed precision, RFP across all precisions ([5.2M individual test cases](https://github.com/miinso/rules_fortran/issues/20))
 - wasm32 runtime tests (hello, LAPACK, OpenMP+pthreads)
-- 10-platform CI matrix (5 OS x 2 Bazel versions)
+- CI on 5 hosts x 3 Bazel versions
 
 ## Running CI Locally
 

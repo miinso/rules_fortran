@@ -1,3 +1,6 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Unit tests for fortran_import."""
 
 load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
@@ -230,15 +233,10 @@ def _test_imported_shared_library_runs(name):
     # a library that exists only in shared form
     shared = "lib" + name + "_vendor.so"
 
-    # macos: the dylib has to carry an @rpath install name (bazel 7.x sets none)
     util.helper_target(
         cc_binary,
         name = shared,
         srcs = ["shared.c"],
-        linkopts = select({
-            "@platforms//os:macos": ["-Wl,-install_name,@rpath/" + shared],
-            "//conditions:default": [],
-        }),
         linkshared = True,
         target_compatible_with = _NOT_WINDOWS,
     )

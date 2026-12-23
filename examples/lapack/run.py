@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
 """Driver script to run LAPACK tests with input redirection."""
 import os
 import sys
@@ -9,10 +11,10 @@ binary = sys.argv[1]
 input_file = sys.argv[2]
 output_file = sys.argv[3] if len(sys.argv) > 3 else None
 
-# Windows: Bazel 7.x uses 'external/' prefix, Bazel 8.x uses relative paths
+# windows starts a program by a path with backslashes only
 if os.name == 'nt':
-    binary = os.path.normpath(binary.replace('external/', '../', 1))
-    input_file = os.path.normpath(input_file.replace('external/', '../', 1))
+    binary = os.path.normpath(binary)
+    input_file = os.path.normpath(input_file)
 
 # Run test with input file redirection
 with open(input_file, 'r') as f_in:

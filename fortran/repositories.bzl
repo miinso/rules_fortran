@@ -1,3 +1,6 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Repository rules for downloading prebuilt Flang binaries."""
 
 load("//fortran/private:release_tag.bzl", "llvm_version")
@@ -235,17 +238,15 @@ _CLT_SDK = "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk"
 
 def _find_macos_sdk(repository_ctx):
     """the sdk flang should use: SDKROOT, else xcrun, else the command line tools one, else ""."""
-    getenv = getattr(repository_ctx, "getenv", repository_ctx.os.environ.get)
-
-    sdkroot = getenv("SDKROOT") or ""
+    sdkroot = repository_ctx.getenv("SDKROOT") or ""
     if sdkroot.startswith("/") and sdkroot != "/" and repository_ctx.path(sdkroot).exists:
         return sdkroot
 
     # xcrun answers for DEVELOPER_DIR, else the xcode-select choice; both re-run this rule
-    getenv("DEVELOPER_DIR")
-    if hasattr(repository_ctx, "watch"):
-        # also catches the first xcode-select -s, before the link exists
-        repository_ctx.watch("/var/db/xcode_select_link")
+    repository_ctx.getenv("DEVELOPER_DIR")
+
+    # also catches the first xcode-select -s, before the link exists
+    repository_ctx.watch("/var/db/xcode_select_link")
     result = repository_ctx.execute(["/usr/bin/xcrun", "--show-sdk-path"])
     sdk = result.stdout.strip() if result.return_code == 0 else ""
     if sdk and repository_ctx.path(sdk).exists:
@@ -268,7 +269,7 @@ def _macos_sdk_impl(repository_ctx):
 
     # an xcode / clt update keeps the path but rewrites the settings
     settings = repository_ctx.path(sdk + "/SDKSettings.json") if sdk else None
-    if settings and settings.exists and hasattr(repository_ctx, "watch"):
+    if settings and settings.exists:
         repository_ctx.watch(settings)
 
     repository_ctx.file("BUILD.bazel", 'exports_files(["sdk.bzl"])\n')
@@ -291,7 +292,7 @@ def flang_register_toolchains(
 
     Args:
         name: Base name for repositories (default: "flang")
-        version: Flang version tag (default: "v21.1.3")
+        version: Flang version tag (default: "v21.1.8")
         repo_owner: GitHub repository owner (default: "miinso")
         repo_name: GitHub repository name (default: "flang-releases")
         url_template: Custom URL template (optional)
