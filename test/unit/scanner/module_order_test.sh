@@ -23,12 +23,12 @@ cd "$TEST_TMPDIR" || exit 1
 
 failures=0
 fail() { echo "FAIL: $*" >&2; failures=$((failures + 1)); }
-text() { cat "$1"; }  # as written: the scanner ends lines the same way on every platform
+sources() { sed -n 's/^src //p' "$1"; }  # the sources of an order file, in order
 
 # writes a params file for the sources (and `file`/`include`/`option` lines) given
 params() {
   local dir=$1; shift
-  { echo "order $dir/order"; echo "empty $dir/empty.f90"
+  { echo "order $dir/order"
     for a in "$@"; do echo "$a"; done; } > "$dir/params"
 }
 
@@ -50,8 +50,8 @@ for ((i = 0; i < n; i++)); do
 done
 params chain "${srcs[@]}"
 ( ulimit -s 256 2>/dev/null; "$scanner" chain/params ) || fail "chain: scanner failed"
-[ "$(text chain/order | sed -n 1p)" = "\"chain/m02999.f90\"" ] || fail "chain: first is $(text chain/order | sed -n 1p)"
-[ "$(wc -l < chain/order | tr -d ' ')" = "$n" ] || fail "chain: expected $n lines"
+[ "$(sources chain/order | sed -n 1p)" = "chain/m02999.f90" ] || fail "chain: first is $(sources chain/order | sed -n 1p)"
+[ "$(sources chain/order | wc -l | tr -d ' ')" = "$n" ] || fail "chain: expected $n sources"
 
 # Scenario: one statement over 20000 lines
 # Given a fixed-form DATA statement continued over 20000 lines, then a USE
@@ -64,7 +64,7 @@ mkdir -p data
 printf '      MODULE DATAKINDS\n      END MODULE\n' > data/kinds.f
 params data "src data/big.f" "src data/kinds.f"
 ( ulimit -s 256 2>/dev/null; "$scanner" data/params ) || fail "data: scanner failed"
-[ "$(text data/order)" = "$(printf '%s\n' '"data/kinds.f"' '"data/big.f"')" ] || fail "data: order was $(text data/order)"
+[ "$(sources data/order)" = "$(printf '%s\n' data/kinds.f data/big.f)" ] || fail "data: order was $(cat data/order)"
 
 # Scenario: a real cycle
 # Given two sources whose modules use each other
@@ -120,7 +120,7 @@ printf 'module tuned\nend module\n' > cooked/tuned.f90
 params cooked "src cooked/c.F90" "text cooked/c.txt" "src cooked/tuned.f90" "dump cooked/dump"
 "$scanner" cooked/params || fail "cooked: scanner failed"
 [ "$(grep '^N ' cooked/dump | tr '\n' ' ')" = "N tuned " ] || fail "cooked: needs were $(grep '^N ' cooked/dump | tr '\n' ' ')"
-[ "$(text cooked/order | tr '\n' ' ')" = '"cooked/tuned.f90" "cooked/c.F90" ' ] || fail "cooked: order was $(text cooked/order)"
+[ "$(sources cooked/order | tr '\n' ' ')" = 'cooked/tuned.f90 cooked/c.F90 ' ] || fail "cooked: order was $(cat cooked/order)"
 
 # Scenario: one header with a module, in the text of two sources
 # Given two sources whose texts hold module shk after a line marker that names shared.h
@@ -148,41 +148,60 @@ esac
 # Scenario: no source defines a module
 # Given two sources with subroutines only
 # When the scanner runs
-# Then the order file lists only the placeholder, which is valid code
+# Then the order file is empty
 mkdir -p nomod
 printf 'subroutine x\nend subroutine\n' > nomod/x.f90
 printf 'subroutine y\nend subroutine\n' > nomod/y.f90
 params nomod "src nomod/x.f90" "src nomod/y.f90"
 "$scanner" nomod/params || fail "nomod: scanner failed"
-[ "$(text nomod/order)" = "\"nomod/empty.f90\"" ] || fail "nomod: order was $(text nomod/order)"
-grep -q "^subroutine rules_fortran_module_pass_placeholder" nomod/empty.f90 || fail "nomod: placeholder has no code"
+{ [ -f nomod/order ] && [ ! -s nomod/order ]; } || fail "nomod: order was $(cat nomod/order)"
 
-# Scenario: paths that a response file misreads when unquoted
+# Scenario: what a source comes after, and the modules it defines
+# Given a source that uses three modules, one of them twice and one that no source defines
+# And a source with two modules, and a submodule in a source of its own
+# When the scanner runs
+# Then the order file names each source that another comes after, once
+# And it names the modules of each source, and no submodule
+mkdir -p deps
+printf 'module top\n  use left\n  use right\n  use left\n  use elsewhere\nend module\n' > deps/a.f90
+printf 'module left\nend module\nmodule left2\nend module\n' > deps/b.f90
+printf 'module right\n  use left\nend module\n' > deps/c.f90
+printf 'submodule (top) detail\nend submodule\n' > deps/d.f90
+params deps "src deps/a.f90" "src deps/b.f90" "src deps/c.f90" "src deps/d.f90"
+"$scanner" deps/params || fail "deps: scanner failed"
+expected=$(printf '%s\n' \
+  "src deps/b.f90" "module left" "module left2" \
+  "src deps/c.f90" "after 0" "module right" \
+  "src deps/a.f90" "after 0" "after 1" "module top" \
+  "src deps/d.f90" "after 2")
+[ "$(cat deps/order)" = "$expected" ] || fail "deps: order was $(cat deps/order)"
+
+# Scenario: paths with a blank, a double quote or a - in front
 # Given sources whose paths hold a blank or a double quote (not on windows), or start with -
 # When the scanner runs
-# Then the scanner writes each quoted and escaped, and puts ./ in front of the - one
+# Then the scanner writes each as it is, and puts ./ in front of the - one
 mkdir -p -- "odd dir" -dash
 printf 'module o1\nend module\n' > "odd dir/a.f90"
 printf 'module o2\nend module\n' > -dash/b.f90
 odd=("src odd dir/a.f90" "src -dash/b.f90")
-expected=$(printf '%s\n' '"odd dir/a.f90"' '"./-dash/b.f90"')
+expected=$(printf '%s\n' 'odd dir/a.f90' './-dash/b.f90')
 case "$(uname -s)" in
   MINGW* | MSYS* | CYGWIN*) ;;
   *)
     mkdir -p 'q"dir'
     printf 'module o3\nend module\n' > 'q"dir/c.f90'
     odd+=('src q"dir/c.f90')
-    expected=$(printf '%s\n' "$expected" '"q\"dir/c.f90"')
+    expected=$(printf '%s\n' "$expected" 'q"dir/c.f90')
     ;;
 esac
 params . "${odd[@]}"
 "$scanner" params || fail "odd: scanner failed"
-[ "$(text order)" = "$expected" ] || fail "odd: order was $(text order)"
+[ "$(sources order)" = "$expected" ] || fail "odd: order was $(cat order)"
 
 # Scenario: the same bytes on every platform
 # Given three sources, one with windows line ends
 # When the scanner runs with a dump
-# Then the order file, the dump and the placeholder hold no carriage return
+# Then the order file and the dump hold no carriage return
 # And together they have the checksum that every platform gets
 mkdir -p bytes
 printf 'module b1\r\n  use b2\r\nend module\r\n' > bytes/a.f90
@@ -190,12 +209,12 @@ printf 'module b2\nend module\n' > bytes/b.f90
 printf 'module b3\n  use b1\nend module\n' > bytes/c.f90
 params bytes "src bytes/c.f90" "src bytes/a.f90" "src bytes/b.f90" "dump bytes/dump"
 "$scanner" bytes/params || fail "bytes: scanner failed"
-for f in bytes/order bytes/dump bytes/empty.f90; do
+for f in bytes/order bytes/dump; do
   [ "$(tr -cd '\015' < "$f" | wc -c | tr -d ' ')" = 0 ] || fail "bytes: $f holds a carriage return"
 done
-[ "$(cat bytes/order)" = "$(printf '%s\n' '"bytes/b.f90"' '"bytes/a.f90"' '"bytes/c.f90"')" ] || fail "bytes: order was $(cat bytes/order)"
-sum=$(cat bytes/order bytes/dump bytes/empty.f90 | cksum | tr -s ' \t' ' ')
-[ "$sum" = "2428348865 281" ] || fail "bytes: checksum was $sum"
+[ "$(sources bytes/order)" = "$(printf '%s\n' bytes/b.f90 bytes/a.f90 bytes/c.f90)" ] || fail "bytes: order was $(cat bytes/order)"
+sum=$(cat bytes/order bytes/dump | cksum | tr -s ' \t' ' ')
+[ "$sum" = "3502279507 161" ] || fail "bytes: checksum was $sum"
 
 if ((failures > 0)); then
   echo "$failures failure(s)" >&2
