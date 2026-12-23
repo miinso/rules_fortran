@@ -64,6 +64,18 @@ def _argv_of_compile_of(env, target, src):
 
 # ----- scenarios -----
 
+# Scenario: a compile takes no C++ headers
+# Given a library, and the flang that the rules download
+# When Bazel analyzes the library
+# Then the compile action has the module files of flang as inputs, and no C++ header
+def _test_compile_takes_no_cxx_headers(name):
+    analysis_test(name = name, impl = _test_compile_takes_no_cxx_headers_impl, target = _LIB_WITH_INCLUDES)
+
+def _test_compile_takes_no_cxx_headers_impl(env, target):
+    inputs = _compile(env, target).inputs()
+    inputs.contains_predicate(matching.file_basename_equals("iso_c_binding.mod"))
+    inputs.not_contains_predicate(matching.file_path_matches("*/c++/*"))
+
 # Scenario: copts reach the compiler
 # Given a library with two copts
 # When Bazel analyzes the library
@@ -378,6 +390,7 @@ def action_validation_test_suite(name):
     test_suite(
         name = name,
         tests = [
+            _test_compile_takes_no_cxx_headers,
             _test_copts_reach_compile_action,
             _test_defines_become_d_flags,
             _test_includes_resolve_against_package,

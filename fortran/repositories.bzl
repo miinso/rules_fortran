@@ -73,11 +73,15 @@ filegroup(
 
 filegroup(
     name = "compiler_files",
-    srcs = glob([
-        "bin/**",
-        "lib/**",
-        "include/**",
-    ]),
+    srcs = glob(
+        [
+            "bin/**",
+            "lib/**",
+            "include/**",
+        ],
+        # 1700 headers that no fortran compile reads, and a sandbox links each one in
+        exclude = ["include/**/c++/**"],
+    ),
 )
 
 filegroup(
