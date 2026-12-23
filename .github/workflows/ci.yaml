@@ -1,3 +1,6 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 name: CI
 
 on:
@@ -26,7 +29,8 @@ jobs:
           - macos-15-intel
           - macos-latest
           - windows-latest
-        bazel: ['7.x', '8.x', '9.x']
+        # 10.* takes the release candidates too. becomes 10.x once 10.0.0 is out
+        bazel: ['8.x', '9.x', '10.*']
         include:
           - os: ubuntu-latest
             name: Linux x86_64
@@ -81,8 +85,6 @@ jobs:
 
   docs:
     runs-on: ubuntu-latest
-    env:
-      USE_BAZEL_VERSION: 8.x
     steps:
       - uses: actions/checkout@v7
       - uses: bazel-contrib/setup-bazel@0.19.2

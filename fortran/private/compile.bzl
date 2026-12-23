@@ -292,8 +292,8 @@ _PER_SOURCE_SWITCHES = ["-ffixed-form", "-ffree-form", "-nocpp", "-nofpp"]
 _MODULE_PASS_JOBS = 8
 
 # what the local scheduler sets aside for one pass: per run, a core and the 250
-# MB that bazel assumes for any action. bazel 7 and 8 take only a top-level
-# function here, so there is one per job count
+# MB that bazel assumes for any action. bazel 8 takes only a top-level function
+# here, so there is one per job count
 def _cpu_2(_os, _inputs):
     return {"cpu": 2, "memory": 500}
 

@@ -2,8 +2,7 @@
 
 ## Requirements
 
-- Bazel 7.0+
-- Bzlmod enabled (default in Bazel 7+)
+- Bazel 8, 9 or 10, with Bzlmod (the default)
 - On macOS: the Xcode Command Line Tools (`xcode-select --install`). Linking uses the macOS SDK from their default location, `/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk`.
 
 ## Setup
