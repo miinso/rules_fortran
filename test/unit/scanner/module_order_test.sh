@@ -95,6 +95,19 @@ case "$out" in
   *) fail "dup: message was: $out" ;;
 esac
 
+# Scenario: an include file with a Korean name
+# Given a source that includes such a file, and one byte of its name is A0, a Latin-1 non-breaking space
+# And the file defines a module that an earlier source uses
+# When the scanner runs
+# Then it reads the file, so the source with the include comes first
+mkdir -p korean
+printf 'module settings\nend module\n' > 'korean/설정.inc'
+printf "include '설정.inc'\n" > korean/z.f90
+printf 'module a\n  use settings\nend module\n' > korean/a.f90
+params korean "file korean/설정.inc" "src korean/a.f90" "src korean/z.f90"
+"$scanner" korean/params || fail "korean: scanner failed"
+[ "$(sources korean/order | tr '\n' ' ')" = 'korean/z.f90 korean/a.f90 ' ] || fail "korean: order was $(cat korean/order)"
+
 # Scenario: an include file outside the declared inputs
 # Given a source including a file that exists but is not in the params
 # When the scanner runs

@@ -85,8 +85,9 @@ def _output_stem(ctx, src):
     dirname, sep, basename = path.rpartition("/")
     stem = dirname + sep + basename.replace(".", "_")
 
-    # blanks and quotes would need quoting in the archive's param file
-    return "".join([c if c.isalnum() or c in "_-+./" else "_" for c in stem.elems()])
+    # blanks and quotes would need quoting in the archive's param file. bytes
+    # beyond ascii stay: 계산.f90 and 출력.f90 are two files
+    return "".join([c if c.isalnum() or c in "_-+./" or c > "~" else "_" for c in stem.elems()])
 
 def _cpp_from_copts(copts):
     """Whether copts turn the preprocessor on for every source (the last -cpp / -nocpp wins)."""
@@ -385,15 +386,25 @@ def _module_pass(ctx, toolchain, srcs, modules_from_deps):
     jobs = min(_MODULE_PASS_JOBS, len(srcs))
     pass_args = ctx.actions.args()
     pass_args.add_all([order.path, module_dir.path, str(jobs)])
-    pass_args.add_all(
+
+    # in a file: a windows command line ends at 32k, about 300 deps
+    other_dirs = ctx.actions.args()
+    other_dirs.add_all(
         modules_from_deps,
         map_each = _module_search_dir,
         uniquify = True,
         expand_directories = False,
     )
-    pass_args.add_all(include_dirs)
-    pass_args.add("--")
-    pass_args.add(toolchain.compiler)
+    other_dirs.add_all(include_dirs)
+    other_dirs.use_param_file("%s", use_always = True)
+    other_dirs.set_param_file_format("multiline")
+
+    # a file of the root package has a path without a slash. bazel starts it as
+    # ./name, and module_pass would look for it on the PATH
+    compiler_path = toolchain.compiler.path
+    compiler = ctx.actions.args()
+    compiler.add("--")
+    compiler.add(compiler_path if "/" in compiler_path else "./" + compiler_path)
 
     args = ctx.actions.args()
     args.add_all(toolchain.compiler_flags)
@@ -425,7 +436,7 @@ def _module_pass(ctx, toolchain, srcs, modules_from_deps):
     ctx.actions.run(
         executable = ctx.executable._module_pass,
         # each compiler run gets the param file of args, then its source
-        arguments = [pass_args, args],
+        arguments = [pass_args, other_dirs, compiler, args],
         inputs = depset(
             direct = srcs + ctx.files.hdrs + [order],
             transitive = [modules_from_deps, toolchain.all_files],
