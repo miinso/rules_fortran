@@ -1,3 +1,6 @@
+// Copyright 2025-2026 Minseo Park and contributors
+// SPDX-License-Identifier: Apache-2.0
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
@@ -15,4 +18,6 @@ int main(void) {
     } else {
         printf("PASS: fortran_square(5.0) = 25.0\n");
     }
+
+    return errors;
 }

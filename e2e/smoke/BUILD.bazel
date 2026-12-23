@@ -1,3 +1,6 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 load("@rules_fortran//fortran:defs.bzl", "fortran_library", "fortran_test")
 
 fortran_library(
@@ -30,4 +33,22 @@ fortran_test(
     name = "physics_test",
     srcs = ["physics_test.f90"],
     deps = ["@smoke_dep//physics"],
+)
+
+# Scenario: one library holds a module and a source that uses it
+# Given a fortran_library with two sources, and the one that uses the module comes first
+# When a test depends on the library
+# Then the library compiles, and the test gets the balance from it
+fortran_library(
+    name = "ledger",
+    srcs = [
+        "balance.f90",
+        "entries.f90",
+    ],
+)
+
+fortran_test(
+    name = "balance_test",
+    srcs = ["balance_test.f90"],
+    deps = [":ledger"],
 )
