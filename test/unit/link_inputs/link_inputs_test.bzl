@@ -101,6 +101,11 @@ def _link_line_has_alwayslink_object(env, target):
         filter = _objects_of(_ALWAYS_C),
     ).has_size(1)
 
+def _link_line_has_pic_code_only(env, target):
+    link_line = _link_line(env, target)
+    link_line.contains_predicate(matching.str_endswith("lib{}.pic.a".format(_PLAIN_C)))
+    link_line.contains_predicate(matching.all(_objects_of(_ALWAYS_C), matching.str_endswith(".pic.o")))
+
 def _runfiles_have_no_shared_library(env, target):
     env.expect.that_target(target).runfiles().not_contains_predicate(matching.any(
         matching.str_endswith(".so"),
@@ -159,6 +164,21 @@ def _test_cc_library_links_as_archive_only(name):
 # Then the link line holds the library's one object
 def _test_alwayslink_cc_library_links_its_object(name):
     analysis_test(name = name, impl = _link_line_has_alwayslink_object, target = _BIN_WITH_CC_DEPS)
+
+# Scenario: an opt build links the position independent code of a c library
+# Given a linux target, where flang links a position independent executable
+# And cc_library deps, which offer a pic and a non-pic archive with -c opt
+# When Bazel analyzes the binary with -c opt
+# Then the link line names the pic archive
+# And the alwayslink library gives its pic object
+def _test_opt_build_links_pic_code(name):
+    analysis_test(
+        name = name,
+        impl = _link_line_has_pic_code_only,
+        target = _BIN_WITH_CC_DEPS,
+        attr_values = {"target_compatible_with": ["@platforms//os:linux"]},
+        config_settings = {"//command_line_option:compilation_mode": "opt"},
+    )
 
 # Scenario: statically linked deps ship no shared library
 # Given a binary whose cc_library deps link statically
@@ -319,6 +339,7 @@ def link_inputs_test_suite(name):
         tests = [
             _test_cc_library_links_as_archive_only,
             _test_alwayslink_cc_library_links_its_object,
+            _test_opt_build_links_pic_code,
             _test_static_deps_add_no_shared_library_to_runfiles,
             _test_executable_name_follows_target_platform,
             _test_cc_archive_precedes_fortran_archive,

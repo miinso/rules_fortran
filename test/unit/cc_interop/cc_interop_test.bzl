@@ -1,3 +1,6 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Unit tests for Fortran/C interoperability."""
 
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
@@ -25,13 +28,13 @@ def _fixtures():
 
 def _own_archives(target):
     # archives of the target itself, picked like the link step picks them
-    # (static, else pic static: linux cc toolchains give only the pic one)
+    # (pic static, else static: only linux cc toolchains give a pic one)
     archives = []
     for linker_input in target[CcInfo].linking_context.linker_inputs.to_list():
         if linker_input.owner != target.label:
             continue
         for library in linker_input.libraries:
-            archive = library.static_library or library.pic_static_library
+            archive = library.pic_static_library or library.static_library
             if archive != None:
                 archives.append(archive)
     return archives
