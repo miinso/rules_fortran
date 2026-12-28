@@ -181,7 +181,8 @@ def fortran_executable_impl(ctx, mnemonic, kind):
         mnemonic = mnemonic,
         progress_message = "Linking Fortran {} {}".format(kind, executable.short_path),
         use_default_shell_env = True,
-        env = toolchain.linker_env,
+        # newer than the other fields. a toolchain made by another rule may lack it
+        env = getattr(toolchain, "linker_env", {}),
         toolchain = "@rules_fortran//fortran:toolchain_type",
     )
 

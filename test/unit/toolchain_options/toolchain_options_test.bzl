@@ -3,6 +3,7 @@
 
 """Unit tests for fortran_toolchain options, using toolchains whose tools are never run."""
 
+load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test", "test_suite")
 load("@rules_testing//lib:truth.bzl", "matching")
 load("@rules_testing//lib:util.bzl", "util")
@@ -48,6 +49,47 @@ def _fixtures():
         srcs = ["dep.f90"],
     )
 
+# a project can write a toolchain rule of its own, with a provider of its own.
+# these are the fields that such a rule has to give, linker_env is not one of them
+_OutsideToolchainInfo = provider(
+    doc = "What a toolchain rule outside of rules_fortran returns.",
+    fields = [
+        "all_files",
+        "archiver",
+        "compiler",
+        "compiler_flags",
+        "linker",
+        "linker_flags",
+        "module_flag_format",
+        "preprocessor_flag",
+        "preprocessor_flags",
+        "runtime_ccinfo",
+        "runtime_libraries",
+    ],
+)
+
+def _outside_toolchain_impl(ctx):
+    return [platform_common.ToolchainInfo(
+        fortran = _OutsideToolchainInfo(
+            all_files = depset([ctx.file.tool]),
+            archiver = ctx.file.tool,
+            compiler = ctx.file.tool,
+            compiler_flags = [],
+            linker = ctx.file.tool,
+            linker_flags = ["-outside-link"],
+            module_flag_format = "-J{}",
+            preprocessor_flag = "-cpp",
+            preprocessor_flags = [],
+            runtime_ccinfo = CcInfo(),
+            runtime_libraries = [],
+        ),
+    )]
+
+_outside_toolchain = rule(
+    implementation = _outside_toolchain_impl,
+    attrs = {"tool": attr.label(allow_single_file = True)},
+)
+
 # ----- then-steps -----
 
 def _compile_line_uses_toolchain_settings(env, target):
@@ -62,6 +104,9 @@ def _library_analyzes(env, target):
 
 def _link_line_has_toolchain_flag(env, target):
     env.expect.that_target(target).action_named("FortranLink").argv().contains("-custom-link")
+
+def _link_line_has_outside_flag(env, target):
+    env.expect.that_target(target).action_named("FortranLink").argv().contains("-outside-link")
 
 def _alias_exposes_custom_tools(env, target):
     env.expect.that_target(target).default_outputs().contains_predicate(
@@ -226,6 +271,38 @@ def _test_library_analyzes_with_fdo_instrument(name):
         config_settings = {"//command_line_option:fdo_instrument": "/tmp/profile"},
     )
 
+# Scenario: a project brings a toolchain rule of its own
+# Given a toolchain from a rule and a provider outside of rules_fortran, with no linker_env
+# When Bazel analyzes a binary under that toolchain
+# Then the analysis succeeds
+# And the link line carries that toolchain's linker flag
+def _test_toolchain_of_outside_rule_links(name):
+    util.helper_target(
+        _outside_toolchain,
+        name = name + "_impl",
+        tool = "fake_tool.sh",
+    )
+    util.helper_target(
+        native.toolchain,
+        name = name + "_toolchain",
+        toolchain = name + "_impl",
+        toolchain_type = "//fortran:toolchain_type",
+    )
+    util.helper_target(
+        fortran_binary,
+        name = name + "_bin",
+        srcs = ["main.f90"],
+        deps = [_DEP],
+    )
+    analysis_test(
+        name = name,
+        impl = _link_line_has_outside_flag,
+        target = name + "_bin",
+        config_settings = {
+            "//command_line_option:extra_toolchains": ["{}:{}_toolchain".format(_PACKAGE, name)],
+        },
+    )
+
 def toolchain_options_test_suite(name):
     """Test suite for fortran_toolchain options.
 
@@ -245,5 +322,6 @@ def toolchain_options_test_suite(name):
             _test_toolchain_opt_flags_replace_default,
             _test_toolchain_dbg_flags_replace_default,
             _test_library_analyzes_with_fdo_instrument,
+            _test_toolchain_of_outside_rule_links,
         ],
     )

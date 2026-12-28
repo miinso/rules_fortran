@@ -28,7 +28,7 @@ FortranToolchainInfo = provider(
         "compiler": "The Fortran compiler executable",
         "compiler_flags": "Default compiler flags",
         "linker": "The linker executable",
-        "linker_env": "Environment variables of a link, on top of the default ones",
+        "linker_env": "Environment variables of a link, on top of the default ones. Optional: the rules take a toolchain without this field",
         "linker_flags": "Default linker flags",
         "module_flag_format": "Format string for module path flag (e.g., '-J{}', '-module {}')",
         "preprocessor_flag": "Flag to enable preprocessing (e.g., '-cpp', '-fpp')",
