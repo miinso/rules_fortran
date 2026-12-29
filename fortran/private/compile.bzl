@@ -12,9 +12,9 @@ CompileResultInfo = provider(
 )
 
 # the one place source extensions are listed (without the dot, as File.extension gives them)
-_FIXED_FORM_EXTENSIONS = ["f", "F"]
+_FIXED_FORM_EXTENSIONS = ["f", "for", "F", "FOR", "fpp", "FPP"]
 _FREE_FORM_EXTENSIONS = ["f90", "f95", "f03", "f08", "F90", "F95", "F03", "F08"]
-_PREPROCESSED_EXTENSIONS = ["F", "F90", "F95", "F03", "F08"]
+_PREPROCESSED_EXTENSIONS = ["F", "FOR", "fpp", "FPP", "F90", "F95", "F03", "F08"]
 
 # attrs of every rule that compiles sources (fortran_library, fortran_binary, fortran_test)
 COMPILE_ATTRS = {
@@ -23,7 +23,7 @@ COMPILE_ATTRS = {
     ),
     "defines": attr.string_list(
         doc = "Preprocessor defines (e.g., ['_OPENMP', 'USE_MPI']). They apply to this target's " +
-              "preprocessed sources only: those with an uppercase extension (.F, .F90, ...), " +
+              "preprocessed sources only: those with an uppercase extension (.F, .F90, ...) or .fpp, " +
               "or every source when copts turn the preprocessor on (-cpp).",
     ),
     "deps": attr.label_list(
@@ -101,7 +101,7 @@ def _cpp_from_copts(copts):
 def check_defines(srcs, defines, copts = []):
     """Fails when defines are set but no source would see them (see #14).
 
-    Sources with an uppercase extension are preprocessed, and every source is
+    Sources with an uppercase extension or .fpp are preprocessed, and every source is
     when copts turn the preprocessor on. A target may mix both kinds; the
     defines then apply to the preprocessed ones.
 
