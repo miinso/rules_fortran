@@ -6,7 +6,22 @@ load("@rules_testing//lib:analysis_test.bzl", "analysis_test", "test_suite")
 load("@rules_testing//lib:util.bzl", "util")
 load("//fortran:defs.bzl", "fortran_library")
 
-_EXTENSIONS = ["F", "F03", "F08", "F90", "F95", "f", "f03", "f08", "f90", "f95"]
+_EXTENSIONS = [
+    "F",
+    "F03",
+    "F08",
+    "F90",
+    "F95",
+    "FOR",
+    "FPP",
+    "f",
+    "f03",
+    "f08",
+    "f90",
+    "f95",
+    "for",
+    "fpp",
+]
 
 def _lib(extension):
     """Name of the fixture library whose one source has this extension."""
@@ -106,6 +121,22 @@ def _test_upper_f90_compiles_in_free_form_with_preprocessor(name):
 def _test_upper_f95_compiles_in_free_form_with_preprocessor(name):
     analysis_test(name = name, impl = _free_form_with_preprocessor, target = _lib("F95"))
 
+# Scenario: a .FOR source compiles in fixed form with the preprocessor
+# Given a library with a .FOR source
+# When Bazel analyzes the library
+# Then the compile line carries -ffixed-form and not -ffree-form
+# And the compile line carries -cpp
+def _test_upper_for_compiles_in_fixed_form_with_preprocessor(name):
+    analysis_test(name = name, impl = _fixed_form_with_preprocessor, target = _lib("FOR"))
+
+# Scenario: a .FPP source compiles in fixed form with the preprocessor
+# Given a library with a .FPP source
+# When Bazel analyzes the library
+# Then the compile line carries -ffixed-form and not -ffree-form
+# And the compile line carries -cpp
+def _test_upper_fpp_compiles_in_fixed_form_with_preprocessor(name):
+    analysis_test(name = name, impl = _fixed_form_with_preprocessor, target = _lib("FPP"))
+
 # Scenario: a .f source compiles in fixed form without the preprocessor
 # Given a library with a .f source
 # When Bazel analyzes the library
@@ -146,6 +177,22 @@ def _test_lower_f90_compiles_in_free_form_without_preprocessor(name):
 def _test_lower_f95_compiles_in_free_form_without_preprocessor(name):
     analysis_test(name = name, impl = _free_form_without_preprocessor, target = _lib("f95"))
 
+# Scenario: a .for source compiles in fixed form without the preprocessor
+# Given a library with a .for source
+# When Bazel analyzes the library
+# Then the compile line carries -ffixed-form and not -ffree-form
+# And the compile line has no -cpp
+def _test_lower_for_compiles_in_fixed_form_without_preprocessor(name):
+    analysis_test(name = name, impl = _fixed_form_without_preprocessor, target = _lib("for"))
+
+# Scenario: a .fpp source compiles in fixed form with the preprocessor
+# Given a library with a .fpp source
+# When Bazel analyzes the library
+# Then the compile line carries -ffixed-form and not -ffree-form
+# And the compile line carries -cpp
+def _test_lower_fpp_compiles_in_fixed_form_with_preprocessor(name):
+    analysis_test(name = name, impl = _fixed_form_with_preprocessor, target = _lib("fpp"))
+
 # Scenario: every supported extension compiles
 # Given one library per supported extension
 # When Bazel builds every library
@@ -171,11 +218,15 @@ def source_forms_test_suite(name):
             _test_upper_f08_compiles_in_free_form_with_preprocessor,
             _test_upper_f90_compiles_in_free_form_with_preprocessor,
             _test_upper_f95_compiles_in_free_form_with_preprocessor,
+            _test_upper_for_compiles_in_fixed_form_with_preprocessor,
+            _test_upper_fpp_compiles_in_fixed_form_with_preprocessor,
             _test_lower_f_compiles_in_fixed_form_without_preprocessor,
             _test_lower_f03_compiles_in_free_form_without_preprocessor,
             _test_lower_f08_compiles_in_free_form_without_preprocessor,
             _test_lower_f90_compiles_in_free_form_without_preprocessor,
             _test_lower_f95_compiles_in_free_form_without_preprocessor,
+            _test_lower_for_compiles_in_fixed_form_without_preprocessor,
+            _test_lower_fpp_compiles_in_fixed_form_with_preprocessor,
             _test_every_extension_compiles,
         ],
     )

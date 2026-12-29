@@ -66,6 +66,20 @@ params data "src data/big.f" "src data/kinds.f"
 ( ulimit -s 256 2>/dev/null; "$scanner" data/params ) || fail "data: scanner failed"
 [ "$(sources data/order)" = "$(printf '%s\n' data/kinds.f data/big.f)" ] || fail "data: order was $(cat data/order)"
 
+# Scenario: every fixed-form extension
+# Given a USE statement continued in column 6, in a source of each fixed-form extension
+# When the scanner runs
+# Then it reads the statement as fixed form, and the used module comes first
+for ext in f for F FOR fpp FPP; do
+  dir="fixed_$ext"
+  mkdir -p "$dir"
+  printf '      MODULE USER\n      USE\n     & KINDS\n      END MODULE\n' > "$dir/a.$ext"
+  printf '      MODULE KINDS\n      END MODULE\n' > "$dir/b.$ext"
+  params "$dir" "src $dir/a.$ext" "src $dir/b.$ext"
+  "$scanner" "$dir/params" || fail "$dir: scanner failed"
+  [ "$(sources "$dir/order" | tr '\n' ' ')" = "$dir/b.$ext $dir/a.$ext " ] || fail "$dir: order was $(cat "$dir/order")"
+done
+
 # Scenario: a real cycle
 # Given two sources whose modules use each other
 # When the scanner runs

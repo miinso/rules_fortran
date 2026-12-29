@@ -354,13 +354,14 @@ static const char* extension(const str* path) {
 
 static int is_fixed_form(const str* path) {
     const char* e = extension(path);
-    return strcmp(e, "f") == 0 || strcmp(e, "F") == 0;
+    return strcmp(e, "f") == 0 || strcmp(e, "for") == 0 || strcmp(e, "F") == 0 || strcmp(e, "FOR") == 0 ||
+           strcmp(e, "fpp") == 0 || strcmp(e, "FPP") == 0;
 }
 
 static int is_preprocessed(const str* path) {
     const char* e = extension(path);
-    return strcmp(e, "F") == 0 || strcmp(e, "F90") == 0 || strcmp(e, "F95") == 0 || strcmp(e, "F03") == 0 ||
-           strcmp(e, "F08") == 0;
+    return strcmp(e, "F") == 0 || strcmp(e, "FOR") == 0 || strcmp(e, "fpp") == 0 || strcmp(e, "FPP") == 0 ||
+           strcmp(e, "F90") == 0 || strcmp(e, "F95") == 0 || strcmp(e, "F03") == 0 || strcmp(e, "F08") == 0;
 }
 
 /* ---- sorted lookup ---- */
