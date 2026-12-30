@@ -15,6 +15,13 @@ stop() {
   exit 1
 }
 
+# asks first: a draft and its tag can still change while somebody reads the prompt
+read -r -p "publish $TAG of $REPO for good, if each check passes? type the tag: " answer
+[ "$answer" = "$TAG" ] || stop "you typed '$answer'"
+
+locked=$(gh api "repos/$REPO/immutable-releases" --jq .enabled)
+[ "$locked" = true ] || stop "immutable releases are off in $REPO"
+
 draft=$(gh release view "$TAG" -R "$REPO" --json isDraft --jq .isDraft)
 [ "$draft" = true ] || stop "$TAG is no draft"
 
@@ -40,8 +47,6 @@ gh release view "$TAG" -R "$REPO" --json body --jq .body | grep -qF "$integrity"
 gh attestation verify "$dir/$ARCHIVE" -R "$REPO" --source-digest "$commit" --signer-repo bazel-contrib/.github > /dev/null || stop "the attestation names another commit"
 
 echo "$TAG: commit $commit, $integrity"
-read -r -p "publish it for good? type the tag: " answer
-[ "$answer" = "$TAG" ] || stop "you typed '$answer'"
 gh release edit "$TAG" -R "$REPO" --tag "$TAG" --verify-tag --draft=false
 # github attests a release some seconds after it is public
 for _ in {1..12}; do
