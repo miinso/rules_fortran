@@ -43,4 +43,10 @@ echo "$TAG: commit $commit, $integrity"
 read -r -p "publish it for good? type the tag: " answer
 [ "$answer" = "$TAG" ] || stop "you typed '$answer'"
 gh release edit "$TAG" -R "$REPO" --tag "$TAG" --verify-tag --draft=false
-gh release verify "$TAG" -R "$REPO"
+# github attests a release some seconds after it is public
+for _ in {1..12}; do
+  sleep 5
+  if gh release verify "$TAG" -R "$REPO"; then exit; fi
+done
+echo "published, but gh release verify still fails for $TAG" >&2
+exit 1
