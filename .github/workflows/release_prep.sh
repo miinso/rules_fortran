@@ -17,7 +17,18 @@ if ! grep -q "^    version = \"${VERSION}\",\$" MODULE.bazel; then
   exit 1
 fi
 
-git archive --format=tar --prefix="${PREFIX}/" "${TAG}" | gzip > "${ARCHIVE}"
+# the attestation names the commit of the push. a tag that moved since then, or a
+# branch with the name of the tag, gives another tree
+if [ -n "${GITHUB_SHA:-}" ]; then
+  for ref in HEAD "refs/tags/${TAG}^{commit}"; do
+    if [ "$(git rev-parse "$ref")" != "$GITHUB_SHA" ]; then
+      echo "$ref is not the pushed commit $GITHUB_SHA" >&2
+      exit 1
+    fi
+  done
+fi
+
+git archive --format=tar --prefix="${PREFIX}/" "refs/tags/${TAG}" | gzip > "${ARCHIVE}"
 INTEGRITY="sha256-$(openssl dgst -sha256 -binary "${ARCHIVE}" | openssl base64 -A)"
 
 cat << EOF

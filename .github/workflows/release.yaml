@@ -7,15 +7,18 @@ on:
     tags:
       # no v0.2.0-rc1: whatever matches here becomes a release
       - "v[0-9]+.[0-9]+.[0-9]+"
-permissions:
-  id-token: write
-  attestations: write
-  contents: write
+# a tag pushed again waits here, and then stops at the draft of the first run
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+permissions: {}
 jobs:
   # a second run would put a new archive next to the notes of the old draft, or
   # write over the notes of a public release
   first-run:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # github lists drafts only to a token that can write
     steps:
       - name: Stop when the tag has a release or a draft
         env:
@@ -25,10 +28,15 @@ jobs:
           [ -z "$old" ] || { echo "::error::the tag has a release or a draft: $old"; exit 1; }
   release:
     needs: first-run
-    uses: bazel-contrib/.github/.github/workflows/release_ruleset.yaml@v7.7.0
+    permissions:
+      id-token: write
+      attestations: write
+      contents: write
+    # by commit: the tag of that repository can move
+    uses: bazel-contrib/.github/.github/workflows/release_ruleset.yaml@1d798ff015ed0696433e01e2c3ccbb2abefadad7 # v7.7.0
     with:
       # a published release is final, tag and archive. so look at the draft first,
-      # then publish it by hand
+      # then publish it with release_publish.sh
       draft: true
       prerelease: false
       # the tests that ci runs too. //... would need stardoc and protobuf
