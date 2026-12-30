@@ -3,7 +3,12 @@
 
 """Unit tests for fortran_toolchain options, using toolchains whose tools are never run."""
 
+load("@rules_cc//cc:action_names.bzl", "ACTION_NAMES")
+load("@rules_cc//cc:cc_toolchain_config_lib.bzl", "env_entry", "env_set", "feature")
+load("@rules_cc//cc/common:cc_common.bzl", "cc_common")
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
+load("@rules_cc//cc/toolchains:cc_toolchain.bzl", "cc_toolchain")
+load("@rules_cc//cc/toolchains:cc_toolchain_config_info.bzl", "CcToolchainConfigInfo")
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test", "test_suite")
 load("@rules_testing//lib:truth.bzl", "matching")
 load("@rules_testing//lib:util.bzl", "util")
@@ -88,6 +93,27 @@ def _outside_toolchain_impl(ctx):
 _outside_toolchain = rule(
     implementation = _outside_toolchain_impl,
     attrs = {"tool": attr.label(allow_single_file = True)},
+)
+
+def _cc_config_with_link_env_impl(ctx):
+    return cc_common.create_cc_toolchain_config_info(
+        ctx = ctx,
+        toolchain_identifier = "link-env",
+        compiler = "fake",
+        features = [feature(
+            name = "link_env",
+            enabled = True,
+            env_sets = [env_set(
+                actions = [ACTION_NAMES.cpp_link_executable],
+                # only a real c++ link has a value for this one
+                env_entries = [env_entry(key = "OUT", value = "%{output_execpath}")],
+            )],
+        )],
+    )
+
+_cc_config_with_link_env = rule(
+    implementation = _cc_config_with_link_env_impl,
+    provides = [CcToolchainConfigInfo],
 )
 
 # ----- then-steps -----
@@ -271,6 +297,51 @@ def _test_library_analyzes_with_fdo_instrument(name):
         config_settings = {"//command_line_option:fdo_instrument": "/tmp/profile"},
     )
 
+# Scenario: only a windows link reads the link environment of the cc toolchain
+# Given a cc toolchain whose link environment needs a value that only a c++ link has
+# When Bazel analyzes a library for linux under that toolchain
+# Then the analysis succeeds
+def _test_linux_ignores_link_env_of_cc(name):
+    util.empty_file(name + "_empty")
+    util.helper_target(
+        _cc_config_with_link_env,
+        name = name + "_config",
+    )
+    util.helper_target(
+        cc_toolchain,
+        name = name + "_cc",
+        all_files = name + "_empty",
+        compiler_files = name + "_empty",
+        dwp_files = name + "_empty",
+        linker_files = name + "_empty",
+        objcopy_files = name + "_empty",
+        strip_files = name + "_empty",
+        toolchain_config = name + "_config",
+    )
+    util.helper_target(
+        native.toolchain,
+        name = name + "_cc_toolchain",
+        toolchain = name + "_cc",
+        toolchain_type = "@bazel_tools//tools/cpp:toolchain_type",
+    )
+    util.helper_target(
+        fortran_library,
+        name = name + "_lib",
+        srcs = ["dep.f90"],
+    )
+    analysis_test(
+        name = name,
+        impl = _library_analyzes,
+        target = name + "_lib",
+        config_settings = {
+            "//command_line_option:extra_toolchains": [
+                _PACKAGE + ":" + _CUSTOM_TOOLCHAIN,
+                "{}:{}_cc_toolchain".format(_PACKAGE, name),
+            ],
+            "//command_line_option:platforms": [str(Label("//platforms:linux_x86_64"))],
+        },
+    )
+
 # Scenario: a project brings a toolchain rule of its own
 # Given a toolchain from a rule and a provider outside of rules_fortran, with no linker_env
 # When Bazel analyzes a binary under that toolchain
@@ -322,6 +393,7 @@ def toolchain_options_test_suite(name):
             _test_toolchain_opt_flags_replace_default,
             _test_toolchain_dbg_flags_replace_default,
             _test_library_analyzes_with_fdo_instrument,
+            _test_linux_ignores_link_env_of_cc,
             _test_toolchain_of_outside_rule_links,
         ],
     )

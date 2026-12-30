@@ -91,14 +91,17 @@ def _cc_macos_min_os_flags(ctx, cc_toolchain, feature_configuration):
     )
     return macos_min_os_flags(argv)
 
-def _cc_link_env(feature_configuration):
-    """the environment that the cc toolchain gives to a c++ link."""
-    return cc_common.get_environment_variables(
+def _cc_msvc_toolset_env(ctx, feature_configuration):
+    """the variable that names the cc toolchain's own msvc toolset; {} off windows or without one."""
+    if not ctx.target_platform_has_constraint(ctx.attr._windows_constraint[platform_common.ConstraintValueInfo]):
+        # reading the environment fails when an entry needs a value that only a real c++ link has
+        return {}
+    return msvc_toolset_env(cc_common.get_environment_variables(
         feature_configuration = feature_configuration,
         action_name = ACTION_NAMES.cpp_link_executable,
         # not create_link_variables: that fails a build with --fdo_instrument
         variables = cc_common.empty_variables(),
-    )
+    ))
 
 def _fortran_toolchain_impl(ctx):
     # Collect runtime library files from dependencies
@@ -138,7 +141,7 @@ def _fortran_toolchain_impl(ctx):
         archiver = ctx.file.archiver,
         compiler_flags = min_os + mode_flags + ctx.attr.compiler_flags,
         linker_flags = min_os + ctx.attr.linker_flags,
-        linker_env = msvc_toolset_env(_cc_link_env(feature_configuration)),
+        linker_env = _cc_msvc_toolset_env(ctx, feature_configuration),
         preprocessor_flag = ctx.attr.preprocessor_flag,
         preprocessor_flags = ctx.attr.preprocessor_flags,
         module_flag_format = ctx.attr.module_flag_format,
@@ -251,6 +254,9 @@ fortran_toolchain = rule(
         ),
         "_macos_constraint": attr.label(
             default = Label("@platforms//os:macos"),
+        ),
+        "_windows_constraint": attr.label(
+            default = Label("@platforms//os:windows"),
         ),
     },
     toolchains = ["@bazel_tools//tools/cpp:toolchain_type"],
