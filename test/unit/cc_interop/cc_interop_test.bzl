@@ -28,7 +28,7 @@ def _fixtures():
 
 def _own_archives(target):
     # archives of the target itself, picked like the link step picks them
-    # (pic static, else static: only linux cc toolchains give a pic one)
+    # (pic static, else static: the msvc and apple cc toolchains give no pic one)
     archives = []
     for linker_input in target[CcInfo].linking_context.linker_inputs.to_list():
         if linker_input.owner != target.label:

@@ -137,8 +137,14 @@ def _link_line_has_alwayslink_object(env, target):
 
 def _link_line_has_pic_code_only(env, target):
     link_line = _link_line(env, target)
-    link_line.contains_predicate(matching.str_endswith("lib{}.pic.a".format(_PLAIN_C)))
-    link_line.contains_predicate(matching.all(_objects_of(_ALWAYS_C), matching.str_endswith(".pic.o")))
+    link_line.transform(
+        "args naming " + _PLAIN_C,
+        filter = matching.contains(_PLAIN_C),
+    ).contains_exactly_predicates([matching.str_endswith("lib{}.pic.a".format(_PLAIN_C))])
+    link_line.transform(
+        "objects of " + _ALWAYS_C,
+        filter = _objects_of(_ALWAYS_C),
+    ).contains_exactly_predicates([matching.str_endswith(".pic.o")])
 
 def _runfiles_have_no_shared_library(env, target):
     env.expect.that_target(target).runfiles().not_contains_predicate(matching.any(
@@ -203,15 +209,19 @@ def _test_alwayslink_cc_library_links_its_object(name):
 # Given a linux target, where flang links a position independent executable
 # And cc_library deps, which offer a pic and a non-pic archive with -c opt
 # When Bazel analyzes the binary with -c opt
-# Then the link line names the pic archive
-# And the alwayslink library gives its pic object
+# Then the link line names the pic archive and not the other one
+# And the alwayslink library gives its pic object alone
 def _test_opt_build_links_pic_code(name):
     analysis_test(
         name = name,
         impl = _link_line_has_pic_code_only,
         target = _BIN_WITH_CC_DEPS,
         attr_values = {"target_compatible_with": ["@platforms//os:linux"]},
-        config_settings = {"//command_line_option:compilation_mode": "opt"},
+        config_settings = {
+            "//command_line_option:compilation_mode": "opt",
+            # with it a cc_library offers the pic archive alone
+            "//command_line_option:force_pic": False,
+        },
     )
 
 # Scenario: a c library with a pic and a non-pic archive links and runs
