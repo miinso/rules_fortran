@@ -38,7 +38,7 @@ bazel test --config=wasm //wasm:hello_wasm_test //wasm:full_wasm_test //wasm:omp
 ### What CI Runs
 
 - the unit tests, the integration tests, the smoke module and the examples, on 5 hosts x 3 Bazel versions. `flang_version_test` downloads a second compiler, so it runs with Bazel 9 alone
-- once a week the Netlib LAPACK suite, on Linux x86_64 with and without `-c opt` and on Linux ARM64 with `-c opt`
+- once a week the Netlib LAPACK suite, on Linux x86_64 and Linux ARM64, each with and without `-c opt`
 
 ## License Lines
 
