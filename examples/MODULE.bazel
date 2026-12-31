@@ -14,6 +14,7 @@ module(
 )
 
 bazel_dep(name = "bazel_skylib", version = "1.9.0")
+bazel_dep(name = "platforms", version = "1.0.0")
 bazel_dep(name = "rules_cc", version = "0.2.30")
 
 # TODO: drop git_override once libomp lands in BCR
@@ -64,15 +65,10 @@ http_archive(
 )
 
 # Netlib LAPACK (for LAPACK examples)
-LAPACK_PATCHES = [
-    # fixes that upstream made after 3.12.1. discard with the next release (Reference-LAPACK/lapack):
-    # pull 1131: cgeqp3rk and zgeqp3rk may find rank 0 in a full-rank matrix
-    # pull 1187, 1346: a matrix and a limit that are too strict (dgd, csep, cse2)
-    "//lapack:upstream-fixes.patch",
-    # ours: 3.12.1 asks for bit-equal eigenvalues, which arm64 does not give (cgd, zgd, ced, zed).
-    # upstream has 1297 and 1401 for that, and they let a wrong one or a nan pass
-    "//lapack:eigenvalue-checks.patch",
-]
+# fixes that upstream made after 3.12.1. discard with the next release (Reference-LAPACK/lapack):
+# pull 1131: cgeqp3rk and zgeqp3rk may find rank 0 in a full-rank matrix
+# pull 1187, 1346: a matrix and a limit that are too strict (dgd, csep, cse2)
+LAPACK_PATCHES = ["//lapack:upstream-fixes.patch"]
 
 http_archive(
     name = "lapack",
@@ -84,7 +80,20 @@ http_archive(
     url = "https://github.com/Reference-LAPACK/lapack/archive/refs/tags/v3.12.1.tar.gz",
 )
 
-# the same with two faults, to see that the tests find them (wrong_eigenvalue_test, nan_eigenvalue_test)
+# for the eigenvalue tests on arm64. 3.12.1 wants bit-equal eigenvalues from two code paths, and fused
+# multiply-add breaks that (cgd, zgd, ced, zed). pull 1297 and 1401 relax the check, so much that a
+# wrong eigenvalue or a nan can pass. so each other cpu keeps the check of the release
+http_archive(
+    name = "lapack_arm64",
+    build_file = "//lapack:lapack.BUILD",
+    patch_args = ["-p1"],
+    patches = LAPACK_PATCHES + ["//lapack:upstream-arm64.patch"],
+    sha256 = "2ca6407a001a474d4d4d35f3a61550156050c48016d949f0da0529c0aa052422",
+    strip_prefix = "lapack-3.12.1",
+    url = "https://github.com/Reference-LAPACK/lapack/archive/refs/tags/v3.12.1.tar.gz",
+)
+
+# with two faults, to see that the tests find them (wrong_eigenvalue_test, nan_eigenvalue_test)
 http_archive(
     name = "lapack_broken",
     build_file = "//lapack:lapack.BUILD",

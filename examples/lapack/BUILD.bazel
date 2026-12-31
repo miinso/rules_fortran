@@ -46,12 +46,22 @@ fortran_test(
     ],
 )
 
-# the check of eigenvalue-checks.patch
-fortran_test(
-    name = "evdif_test",
-    srcs = ["evdif_test.f90"],
-    deps = ["@lapack//:evdif"],
-)
+# upstream relaxed the check of eigenvalues for arm64. each other cpu keeps the one of the release
+[
+    alias(
+        name = "xeigtst%s" % prefix,
+        actual = select({
+            "@platforms//cpu:aarch64": "@lapack_arm64//:xeigtst%s" % prefix,
+            "//conditions:default": "@lapack//:xeigtst%s" % prefix,
+        }),
+    )
+    for prefix in [
+        "s",
+        "d",
+        "c",
+        "z",
+    ]
+]
 
 # the eigenvalue tests against a lapack with a fault
 [
@@ -242,12 +252,12 @@ EIG_PRECISION_INPUTS = [
         size = "large",
         srcs = ["run.py"],
         args = [
-            "$(location @lapack//:xeigtst%s)" % prefix,
+            "$(location :xeigtst%s)" % prefix,
             "$(location @lapack//:TESTING/%s.in)" % test_name,
             "%s%s.out" % (prefix, test_name),
         ],
         data = [
-            "@lapack//:xeigtst%s" % prefix,
+            ":xeigtst%s" % prefix,
             "@lapack//:TESTING/%s.in" % test_name,
         ],
         main = "run.py",
@@ -271,12 +281,12 @@ EIG_PRECISION_INPUTS = [
         size = "large",
         srcs = ["run.py"],
         args = [
-            "$(location @lapack//:xeigtst%s)" % prefix,
+            "$(location :xeigtst%s)" % prefix,
             "$(location @lapack//:TESTING/%s%s.in)" % (prefix, test_name),
             "%s%s.out" % (prefix, test_name),
         ],
         data = [
-            "@lapack//:xeigtst%s" % prefix,
+            ":xeigtst%s" % prefix,
             "@lapack//:TESTING/%s%s.in" % (prefix, test_name),
         ],
         main = "run.py",

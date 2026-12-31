@@ -76,7 +76,7 @@ jobs:
       - name: Run examples
         # lapack: only our own small tests here; the netlib suite (//lapack:all)
         # runs weekly in lapack.yaml
-        run: cd examples && bazel test //basic:all //blas:all //interop:all //omp:all //lapack:lu //lapack:chol //lapack:svd //lapack:mixed //lapack:rank //lapack:evdif_test //lapack:run_test --verbose_failures --test_output=all
+        run: cd examples && bazel test //basic:all //blas:all //interop:all //omp:all //lapack:lu //lapack:chol //lapack:svd //lapack:mixed //lapack:rank //lapack:run_test --verbose_failures --test_output=all
       - name: Analyze with auto exec groups
         # --nobuild: this checks that every action declares its toolchain
         # //docs is skipped until protobuf 37.0 (protocolbuffers/protobuf#28328) resolves here
