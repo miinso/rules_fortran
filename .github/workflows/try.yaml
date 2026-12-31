@@ -1,31 +1,36 @@
-name: try distros
+name: try registry
 on:
   push:
     branches: [try/distros]
 permissions:
   contents: read
 jobs:
-  # the linux distributions of the registry's presubmit that no runner has, in its own
-  # containers: flang links with the linker and the libraries of the machine
-  distros:
+  rehearse:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - image: fedora45-java25
-            name: Fedora 45
-          - image: debian13
-            name: Debian 13
-    name: ${{ matrix.name }}
-    container: gcr.io/bazel-public/${{ matrix.image }}
-    env:
-      USE_BAZEL_VERSION: 9.x
     steps:
       - uses: actions/checkout@v7
-      - uses: bazel-contrib/setup-bazel@0.19.2
-        with:
-          bazelisk-cache: true
-          bazelisk-version: 1.x
-      - name: Run bcr smoke module
-        run: cd e2e/smoke && bazel test //... --verbose_failures --test_output=all
+        with: { fetch-depth: 0, path: ours }
+      - uses: actions/checkout@v7
+        with: { repository: bazelbuild/bazel-central-registry, path: bcr }
+      - name: an entry for an archive that no release has
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd ours; git config user.name t; git config user.email t@example.invalid
+          git checkout -q origin/ci/presubmit; git merge -q --no-edit origin/test/smoke-interop
+          sed -i 's/^    version = "[0-9.]*",$/    version = "0.2.0",/' MODULE.bazel; git commit -qam v; git tag v0.2.0
+          A=$RUNNER_TEMP/rules_fortran-v0.2.0.tar.gz; git archive --format=tar --prefix=rules_fortran-0.2.0/ v0.2.0 | gzip > $A
+          M=../bcr/modules/rules_fortran/0.2.0; mkdir -p $M; cp MODULE.bazel .bcr/presubmit.yml $M/
+          I="sha256-$(openssl dgst -sha256 -binary $A | openssl base64 -A)"
+          printf '{"url": "file://%s", "integrity": "%s", "strip_prefix": "rules_fortran-0.2.0"}\n' $A $I > $M/source.json
+          sed 's/"versions": \[\]/"versions": ["0.2.0"]/' .bcr/metadata.template.json > ../bcr/modules/rules_fortran/metadata.json; cat ../bcr/modules/rules_fortran/metadata.json
+      - name: the registry's own set-up
+        run: cd bcr && bazel run //tools:setup_presubmit_repos -- --module rules_fortran@0.2.0
+      - name: smoke, as the registry runs it
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd $(find bcr/temp_test_repos -path '*e2e/smoke' -type d | head -1); pwd; cat .bazelrc
+          for v in 8.x 9.x '10.*'; do echo "::group::$v"; USE_BAZEL_VERSION=$v bazel --nosystem_rc --nohome_rc test -- //...; echo "::endgroup::"; done
+          F="--incompatible_config_setting_private_default_visibility --incompatible_disable_starlark_host_transitions --incompatible_disable_native_repo_rules --incompatible_autoload_externally= --incompatible_strict_action_env"
+          USE_BAZEL_VERSION=8.x bazel --nosystem_rc --nohome_rc test $F -- //...
