@@ -5,25 +5,27 @@ on:
 permissions:
   contents: read
 jobs:
-  smoke:
-    name: ${{ matrix.image }} / ${{ matrix.bazel }}
+  # the linux distributions of the registry's presubmit that no runner has, in its own
+  # containers: flang links with the linker and the libraries of the machine
+  distros:
     runs-on: ubuntu-latest
-    container: gcr.io/bazel-public/${{ matrix.image }}
     strategy:
       fail-fast: false
       matrix:
-        image: [fedora45-java25, fedora43-java25, debian13]
-        bazel: [8.x, 9.x, '10.*']
+        include:
+          - image: fedora45-java25
+            name: Fedora 45
+          - image: debian13
+            name: Debian 13
+    name: ${{ matrix.name }}
+    container: gcr.io/bazel-public/${{ matrix.image }}
+    env:
+      USE_BAZEL_VERSION: 9.x
     steps:
       - uses: actions/checkout@v7
-      - name: smoke
-        shell: bash
-        env:
-          USE_BAZEL_VERSION: ${{ matrix.bazel }}
-          HOME: /root
-        run: |
-          cat /etc/os-release | head -2; gcc --version | head -1; ld --version | head -1; which bazel bazelisk || true
-          curl -fsSL -o /usr/local/bin/bazelisk https://github.com/bazelbuild/bazelisk/releases/latest/download/bazelisk-linux-amd64
-          chmod +x /usr/local/bin/bazelisk
-          cd e2e/smoke
-          bazelisk test --test_output=errors //...
+      - uses: bazel-contrib/setup-bazel@0.19.2
+        with:
+          bazelisk-cache: true
+          bazelisk-version: 1.x
+      - name: Run bcr smoke module
+        run: cd e2e/smoke && bazel test //... --verbose_failures --test_output=all
