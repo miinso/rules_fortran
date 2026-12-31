@@ -80,9 +80,9 @@ http_archive(
     url = "https://github.com/Reference-LAPACK/lapack/archive/refs/tags/v3.12.1.tar.gz",
 )
 
-# for the eigenvalue tests on arm64. 3.12.1 wants bit-equal eigenvalues from two code paths, and fused
-# multiply-add breaks that (cgd, zgd, ced, zed). pull 1297 and 1401 relax the check, so much that a
-# wrong eigenvalue or a nan can pass. so each other cpu keeps the check of the release
+# for the complex eigenvalue tests on arm64. 3.12.1 wants bit-equal eigenvalues from two code paths, and
+# fused multiply-add breaks that (cgd, zgd, ced, zed). pull 1297 and 1401 relax the check, so much that
+# a wrong eigenvalue or a nan can pass. so each other test keeps the check of the release
 http_archive(
     name = "lapack_arm64",
     build_file = "//lapack:lapack.BUILD",

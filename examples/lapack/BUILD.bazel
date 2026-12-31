@@ -46,20 +46,21 @@ fortran_test(
     ],
 )
 
-# upstream relaxed the check of eigenvalues for arm64. each other cpu keeps the one of the release
+# the complex eigenvalue tests on arm64 get the relaxed check of upstream (cgd, zgd, ced, zed).
+# each other one keeps the check of the release
 [
     alias(
         name = "xeigtst%s" % prefix,
         actual = select({
-            "@platforms//cpu:aarch64": "@lapack_arm64//:xeigtst%s" % prefix,
+            "@platforms//cpu:aarch64": "@%s//:xeigtst%s" % (arm64, prefix),
             "//conditions:default": "@lapack//:xeigtst%s" % prefix,
         }),
     )
-    for prefix in [
-        "s",
-        "d",
-        "c",
-        "z",
+    for prefix, arm64 in [
+        ("s", "lapack"),
+        ("d", "lapack"),
+        ("c", "lapack_arm64"),
+        ("z", "lapack_arm64"),
     ]
 ]
 
