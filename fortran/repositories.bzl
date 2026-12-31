@@ -34,9 +34,11 @@ def _create_build_file(repository_ctx):
     repository_ctx.file("BUILD.bazel", """
 package(default_visibility = ["//visibility:public"])
 
+# flang or flang.exe. not bin/flang-new: on windows, bazel cannot unpack that link
+# of a linux archive
 filegroup(
     name = "flang-new",
-    srcs = glob(["bin/flang-new*"]),
+    srcs = glob(["bin/flang*"], exclude = ["bin/flang-*"]),
 )
 
 filegroup(
@@ -117,13 +119,16 @@ filegroup(
     }.items()
 ]
 
-# not the one of llvm 20, in lib/: that flang lays out arrays for 64 bits, and a
+# llvm 20 has one in lib/, but that flang lays out arrays for 64 bits, and a
 # program that links has wrong results
 filegroup(
     name = "wasm32_runtime_libraries",
     srcs = glob([
         "lib/clang/*/lib/wasm32-unknown-emscripten/libflang_rt.runtime.wasm32.a",
-    ], allow_empty = True),
+    ], allow_empty = True) or select(
+        {"@platforms//:incompatible": []},
+        no_match_error = "wasm32 needs flang v21.1.8 or later: programs of flang 20 have wrong results",
+    ),
 )
 
 exports_files(

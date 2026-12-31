@@ -37,7 +37,7 @@ _version_tag = tag_class(attrs = {
     "version": attr.string(
         default = _DEFAULT_VERSION,
         doc = "Tag of a [flang-releases](https://github.com/miinso/flang-releases/releases) release. " +
-              "With `v20.1.8` a WebAssembly program does not link, and `--macos_minimum_os` has no effect.",
+              "`v20.1.8` builds nothing for WebAssembly, and `--macos_minimum_os` has no effect with it.",
     ),
 })
 
