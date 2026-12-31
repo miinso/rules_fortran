@@ -618,15 +618,15 @@ static void add_need(size_t owner, const char* name, size_t n) {
     push_size(&need_owner, owner);
 }
 
-/* finds `::`, and sets where it ends. fixed form allows a blank inside, and flang
- * writes one for a line that broke there */
-static size_t find_colons(const char* s, size_t n, size_t* end) {
+/* finds `::` or `=>`, and sets where it ends. fixed form allows a blank inside, and
+ * flang writes one for a line that broke there */
+static size_t find_pair(const char* s, size_t n, const char* pair, size_t* end) {
     size_t k, j;
     for (k = 0; k < n; k++) {
-        if (s[k] != ':') continue;
+        if (s[k] != pair[0]) continue;
         for (j = k + 1; j < n && s[j] == ' '; j++) {}
         *end = j + 1;
-        if (j < n && s[j] == ':') return k;
+        if (j < n && s[j] == pair[1]) return k;
     }
     return NPOS;
 }
@@ -703,10 +703,10 @@ static void statement(size_t owner, const str* path, const str* text, size_t beg
     } else if (starts_with(low.s, low.n, "use") && low.n > 3) {
         /* use x   use :: x   use, non_intrinsic :: x   (intrinsic ones are the compiler's) */
         int separated = in_set(low.s[3], " ,:"), ok = 1;
-        size_t colons, colons_end;
+        size_t colons, colons_end, arrow_end;
         if (!separated && !in_set(low.s[3], "abcdefghijklmnopqrstuvwxyz_")) ok = 0;
         rn = after(low.s, low.n, 3, &rest);
-        colons = find_colons(rest, rn, &colons_end);
+        colons = find_pair(rest, rn, "::", &colons_end);
         if (ok && rn > 0 && rest[0] == ',') {
             if (colons == NPOS) {
                 ok = 0;
@@ -731,7 +731,7 @@ static void statement(size_t owner, const str* path, const str* text, size_t beg
             if (tn > 0) {
                 size_t ln = after(tail, tn, 1, &list_);
                 if (tail[0] != ',') ok = 0;
-                if (!separated && !(starts_with(list_, ln, "only") || find_text(tail, tn, "=>") != NPOS)) ok = 0;
+                if (!separated && !(starts_with(list_, ln, "only") || find_pair(tail, tn, "=>", &arrow_end) != NPOS)) ok = 0;
             }
             if (ok) add_need(owner, rest, n);
         }

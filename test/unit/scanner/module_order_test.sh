@@ -475,18 +475,20 @@ params named "src named/c.f" "src named/i.f"
 out=$("$scanner" named/params 2>&1) && fail "named: scanner succeeded"
 [ "$out" = "module_order: module 'functions' is defined by both named/c.f and named/i.f" ] || fail "named: message was: $out"
 
-# Scenario: a double colon that flang wrote with a blank inside
-# Given a fixed-form text with `use : : base` and `use, non_intrinsic : : other`, for lines that broke between the colons
-# And a source with both modules
+# Scenario: a double colon or an arrow that flang wrote with a blank inside
+# Given a fixed-form text with `use : : base`, `use, non_intrinsic : : other` and `usethird, a= > b`, for lines that broke there
+# And a source for each of the three modules
 # When the scanner runs
-# Then the first source comes after the second one
+# Then the first source comes after the other ones
 mkdir -p colons
-printf '      module u\n      use : : base\n      use, non_intrinsic : : other\n      end\n' > colons/u.F
+printf '      module u\n      use : : base\n      use, non_intrinsic : : other\n      usethird, a= > b\n      end\n' > colons/u.F
 printf 'module base\nend module\n' > colons/b.f90
 printf 'module other\nend module\n' > colons/o.f90
-params colons "src colons/u.F" "text colons/u.F" "src colons/b.f90" "src colons/o.f90"
+printf 'module third\ninteger :: b\nend module\n' > colons/t.f90
+params colons "src colons/u.F" "text colons/u.F" "src colons/b.f90" "src colons/o.f90" "src colons/t.f90"
 "$scanner" colons/params || fail "colons: scanner failed"
-expected=$(printf '%s\n' "src colons/b.f90" "module base" "src colons/o.f90" "module other" "src colons/u.F" "after 0" "after 1" "module u")
+expected=$(printf '%s\n' "src colons/b.f90" "module base" "src colons/o.f90" "module other" "src colons/t.f90" "module third" \
+  "src colons/u.F" "after 0" "after 1" "after 2" "module u")
 [ "$(cat colons/order)" = "$expected" ] || fail "colons: order was $(cat colons/order)"
 
 # Scenario: paths with a blank, a double quote or a - in front
