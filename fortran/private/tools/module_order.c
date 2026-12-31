@@ -580,14 +580,12 @@ static int line_marker(const str* line, str* file) {
     return 1;
 }
 
-/* a keyword of a procedure with something behind it. `module` + `function` alone
- * is a module of that name */
 static int is_procedure_word(const char* name, size_t n) {
     static const char* const words[] = {"procedure", "subroutine", "function", "pure", "impure",
                                         "elemental", "recursive", "non_recursive", "simple"};
     size_t k;
     for (k = 0; k < sizeof words / sizeof *words; k++)
-        if (starts_with(name, n, words[k]) && n > strlen(words[k])) return 1;
+        if (starts_with(name, n, words[k])) return 1;
     return 0;
 }
 
