@@ -1,3 +1,6 @@
+! Copyright 2025-2026 Minseo Park and contributors
+! SPDX-License-Identifier: Apache-2.0
+
 program fortran_calls_c
     use iso_c_binding, only: c_double
     implicit none
@@ -18,6 +21,7 @@ program fortran_calls_c
     result = c_add_doubles(2.0d0, 3.0d0)
     if (abs(result - 5.0d0) > 1.0d-10) then
         print *, "FAIL: c_add_doubles(2.0, 3.0) = ", result, " expected 5.0"
+        stop 1
     else
         print *, "PASS: c_add_doubles(2.0, 3.0) = 5.0"
     end if
