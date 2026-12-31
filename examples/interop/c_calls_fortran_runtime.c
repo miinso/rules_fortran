@@ -1,3 +1,6 @@
+/* Copyright 2025-2026 Minseo Park and contributors
+ * SPDX-License-Identifier: Apache-2.0 */
+
 // tests that flang_rt and clang_rt libraries are properly linked
 
 #include <stdio.h>

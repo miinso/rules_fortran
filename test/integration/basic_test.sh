@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
 
 # Scenario: a fresh workspace builds a library chain and passes its test
 # Given a workspace whose MODULE.bazel depends on rules_fortran

@@ -1,3 +1,6 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Fortran toolchain definitions using prebuilt LLVM/Flang binaries."""
 
 load("@flang_macos_sdk//:sdk.bzl", "MACOS_SDK")

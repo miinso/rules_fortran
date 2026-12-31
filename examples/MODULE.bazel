@@ -13,7 +13,6 @@ module(
     version = "0.0.0",
 )
 
-bazel_dep(name = "bazel_skylib", version = "1.9.0")
 bazel_dep(name = "rules_cc", version = "0.2.30")
 
 # TODO: drop git_override once libomp lands in BCR
@@ -47,17 +46,20 @@ local_path_override(
 
 http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
 
+# the patches of blas, lapack and lapacke are fixes that upstream made after 3.12.1. discard with the
+# next release. each number is a pull request of Reference-LAPACK/lapack
+# 1131: cgeqp3rk and zgeqp3rk may find rank 0 in a full-rank matrix
+# 1164: complex types of msvc
+# 1187: a matrix that is too strict without fused multiply-add (dgd)
+# 1264: cblat1 and zblat1 fail for two equal infinities
+# 1346: a limit that is too strict (csep, cse2)
+
 # Netlib BLAS (for BLAS examples)
 http_archive(
     name = "blas",
     build_file = "//blas:blas.BUILD",
-    # netlib 3.12.1 blat1 drivers always exit 0 and the c/z variants FAIL the
-    # infinity row unconditionally (missing SNRM == ZNRM guard that s/d have);
-    # patched to fix the comparison and STOP 1 when any test failed. guard fixed
-    # upstream post-3.12.1: https://github.com/Reference-LAPACK/lapack/pull/1264
-    # -- drop the comparison hunks when the next release ships
-    patch_args = ["-p1"],
-    patches = ["//blas:blat1-nrm2-inf-and-exit-code.patch"],
+    patch_args = ["-p2"],  # BLAS/TESTING/
+    patches = ["//blas:pr-1264-equal-infinities.patch"],
     sha256 = "2ca6407a001a474d4d4d35f3a61550156050c48016d949f0da0529c0aa052422",
     strip_prefix = "lapack-3.12.1/BLAS",
     url = "https://github.com/Reference-LAPACK/lapack/archive/refs/tags/v3.12.1.tar.gz",
@@ -67,6 +69,8 @@ http_archive(
 http_archive(
     name = "lapack",
     build_file = "//lapack:lapack.BUILD",
+    patch_args = ["-p1"],
+    patches = ["//lapack:upstream-fixes.patch"],
     sha256 = "2ca6407a001a474d4d4d35f3a61550156050c48016d949f0da0529c0aa052422",
     strip_prefix = "lapack-3.12.1",
     url = "https://github.com/Reference-LAPACK/lapack/archive/refs/tags/v3.12.1.tar.gz",
@@ -76,8 +80,8 @@ http_archive(
 http_archive(
     name = "lapacke",
     build_file = "//lapack:lapacke.BUILD",
-    patch_args = ["-p2"],  # strip 2 levels: lapack-3.12.1/LAPACKE/
-    patches = ["//lapack:pr-1164-msvc-complex.patch"],  # discard once they rollout #1164
+    patch_args = ["-p2"],  # LAPACKE/include/
+    patches = ["//lapack:pr-1164-msvc-complex.patch"],
     sha256 = "2ca6407a001a474d4d4d35f3a61550156050c48016d949f0da0529c0aa052422",
     strip_prefix = "lapack-3.12.1/LAPACKE",
     url = "https://github.com/Reference-LAPACK/lapack/archive/refs/tags/v3.12.1.tar.gz",

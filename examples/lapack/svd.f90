@@ -1,3 +1,6 @@
+! Copyright 2025-2026 Minseo Park and contributors
+! SPDX-License-Identifier: Apache-2.0
+
 ! compute SVD using DGESVD: A = U * diag(S) * V^T
 ! A = [1 2 3; 4 5 6; 7 8 10]
 
@@ -38,6 +41,6 @@ program main
 
     max_error = maxval(abs(recon - A_copy))
     print '(A,ES10.2)', "reconstruction error: ", max_error
-    if (max_error > 1d-10) stop 1
+    if (.not. all(abs(recon - A_copy) < 1d-10)) stop 1
 
 end program main

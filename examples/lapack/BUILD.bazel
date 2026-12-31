@@ -1,3 +1,6 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 load("@rules_fortran//fortran:defs.bzl", "fortran_test")
 load("@rules_python//python:defs.bzl", "py_binary", "py_test")
 
@@ -34,6 +37,24 @@ fortran_test(
         "@lapack//:double",
         "@lapack//:single",
     ],
+)
+
+# rank of a complex matrix
+fortran_test(
+    name = "rank",
+    srcs = ["rank.f90"],
+    deps = [
+        "@lapack//:complex",
+        "@lapack//:complex16",
+    ],
+)
+
+# the runner itself, with a program that fails in each way
+py_test(
+    name = "run_test",
+    size = "small",
+    srcs = ["run_test.py"],
+    data = ["run.py"],
 )
 
 # =============================================================================

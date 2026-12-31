@@ -1,3 +1,6 @@
+! Copyright 2025-2026 Minseo Park and contributors
+! SPDX-License-Identifier: Apache-2.0
+
 ! passes while the limit holds: the dll has its own table of units
 program dll_unit_limit
     use iso_c_binding, only: c_int

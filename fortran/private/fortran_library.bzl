@@ -1,3 +1,6 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Compiles Fortran sources into a static library.
 
 NOTE: Fortran sources that define a MODULE produce `*.mod` files (interface metadata).

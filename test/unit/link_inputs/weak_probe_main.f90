@@ -1,3 +1,6 @@
+! Copyright 2025-2026 Minseo Park and contributors
+! SPDX-License-Identifier: Apache-2.0
+
 ! fails unless the alwayslink library holding unreferenced_fn was linked whole
 program weak_probe_main
   use iso_c_binding

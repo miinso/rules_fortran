@@ -1,3 +1,6 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """BUILD file for netlib BLAS.
 
 This provides Reference BLAS 3.12.0 from netlib.org.
@@ -18,7 +21,7 @@ options, Bazel only builds what you actually depend on. Just reference the
 precision target you need - unused precisions won't be compiled.
 """
 
-load("@rules_fortran//fortran:defs.bzl", "fortran_binary", "fortran_library", "fortran_test")
+load("@rules_fortran//fortran:defs.bzl", "fortran_binary", "fortran_library")
 
 # Auxiliary BLAS routines (required by all precisions)
 ALLBLAS_SRCS = [
@@ -249,7 +252,12 @@ ZBLAS3_SRCS = [
 
 # netlib's default opt level, plus -w to keep vendored-source warnings out of ci logs
 # - See: https://flang.llvm.org/docs/OptionComparison.html
-BLAS_COPTS = ["-O2", "-w"]
+BLAS_COPTS = [
+    "-O2",
+    # no fused multiply-add, as in INSTALL/make.inc.flang of Reference-LAPACK
+    "-ffp-contract=off",
+    "-w",
+]
 
 # Core libraries without error handlers (BLAS routines only, no xerbla)
 # These are public so test programs can use them with their own xerbla implementations
@@ -341,36 +349,33 @@ fortran_library(
 )
 
 # Test binaries (Level 1)
-fortran_test(
+# they exit with 0 whatever they find, so run.py of the examples judges them
+fortran_binary(
     name = "sblat1",
-    size = "small",
     srcs = ["TESTING/sblat1.f"],
     copts = BLAS_COPTS,
     visibility = ["//visibility:public"],
     deps = [":single"],
 )
 
-fortran_test(
+fortran_binary(
     name = "dblat1",
-    size = "small",
     srcs = ["TESTING/dblat1.f"],
     copts = BLAS_COPTS,
     visibility = ["//visibility:public"],
     deps = [":double"],
 )
 
-fortran_test(
+fortran_binary(
     name = "cblat1",
-    size = "small",
     srcs = ["TESTING/cblat1.f"],
     copts = BLAS_COPTS,
     visibility = ["//visibility:public"],
     deps = [":complex"],
 )
 
-fortran_test(
+fortran_binary(
     name = "zblat1",
-    size = "small",
     srcs = ["TESTING/zblat1.f"],
     copts = BLAS_COPTS,
     visibility = ["//visibility:public"],

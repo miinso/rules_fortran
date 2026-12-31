@@ -1,3 +1,6 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Unit tests for the macOS SDK and minimum OS flags."""
 
 load("@rules_cc//cc:cc_library.bzl", "cc_library")

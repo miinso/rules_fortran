@@ -1,3 +1,6 @@
+// Copyright 2025-2026 Minseo Park and contributors
+// SPDX-License-Identifier: Apache-2.0
+
 // calls fortran twice: through the dll, and through the copy linked into this test
 #include <cstdio>
 #include <vector>

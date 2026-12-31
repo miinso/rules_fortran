@@ -1,3 +1,6 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Unit tests for fortran_test: its attributes must behave as they do on fortran_binary."""
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test", "test_suite")

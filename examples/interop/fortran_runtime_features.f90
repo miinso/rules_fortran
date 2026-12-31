@@ -1,3 +1,6 @@
+! Copyright 2025-2026 Minseo Park and contributors
+! SPDX-License-Identifier: Apache-2.0
+
 ! routines that (probably) depend on flang_rt
 module fortran_runtime_features_mod
     use iso_c_binding, only: c_double, c_int

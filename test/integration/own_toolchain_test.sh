@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
 
 # Scenario: a toolchain for one target platform alone fetches no flang
 # Given a root module whose only fortran toolchain targets a platform of its own

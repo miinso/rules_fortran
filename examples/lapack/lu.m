@@ -1,3 +1,6 @@
+% Copyright 2025-2026 Minseo Park and contributors
+% SPDX-License-Identifier: Apache-2.0
+
 % DGESV equivalent: solve Ax = b (LU factorization)
 A = [2 1 -1; -3 -1 2; -2 1 2];
 b = [1; 1; 6];

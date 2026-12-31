@@ -1,3 +1,6 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """The CcInfo of a target that offers a library: fortran_library and fortran_import."""
 
 load("@rules_cc//cc/common:cc_common.bzl", "cc_common")

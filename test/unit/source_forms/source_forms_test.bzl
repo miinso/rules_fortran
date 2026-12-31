@@ -1,3 +1,6 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Unit tests for how a source's extension picks source form and preprocessing."""
 
 load("@bazel_skylib//rules:build_test.bzl", "build_test")

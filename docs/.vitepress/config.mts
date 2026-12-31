@@ -32,7 +32,11 @@ export default defineConfig({
     languageAlias: {
       'fortran': 'fortran-free-form',
       'starlark': 'python'
-    }
+    },
+    // the listings start at the code, not at the license lines of the file
+    codeTransformers: [{
+      preprocess: (code) => code.replace(/^(\/\*|\/\/|[!#]) Copyright .*\n.*SPDX-License-Identifier: .*\n\n?/, '')
+    }]
   },
 
   themeConfig: {

@@ -1,3 +1,6 @@
+! Copyright 2025-2026 Minseo Park and contributors
+! SPDX-License-Identifier: Apache-2.0
+
 ! solve Ax = b using Cholesky decomposition (DPOTRF + DPOTRS)
 ! A = [4 2 1; 2 5 3; 1 3 6] (SPD), x = [1 2 3]
 
@@ -35,6 +38,6 @@ program main
 
     max_error = maxval(abs(B(:,1) - x_true))
     print '(A,ES10.2)', "max error: ", max_error
-    if (max_error > 1d-10) stop 1
+    if (.not. all(abs(B(:,1) - x_true) < 1d-10)) stop 1
 
 end program main

@@ -1,3 +1,6 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Brings Fortran code that was built outside of Bazel into the build.
 
 A prebuilt Fortran library comes as `*.mod` files (what `USE` reads at compile

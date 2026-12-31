@@ -1,3 +1,6 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """A dependency of the smoke module, so some targets build as an external repo."""
 
 module(name = "smoke_dep")
