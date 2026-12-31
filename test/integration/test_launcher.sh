@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 # Setup runfiles and the test directory and then run the provided test script.
 
 set -euo pipefail
@@ -50,6 +53,11 @@ trap 'bazel shutdown >/dev/null 2>&1 || :' EXIT
 # --test_env, with --sandbox_writable_path so the sandbox can write to it).
 if [ -n "${REPOSITORY_CACHE:-}" ]; then
     add_to_bazelrc "common --repository_cache=$REPOSITORY_CACHE"
+fi
+
+# a bazel inside a bazel test has long paths, and cl.exe takes 260 characters
+if is_windows; then
+    add_to_bazelrc "startup --output_user_root=$TEST_TMPDIR/o"
 fi
 
 # Make rules_fortran available
