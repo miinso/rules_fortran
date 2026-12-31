@@ -135,6 +135,16 @@ params cooked "src cooked/c.F90" "text cooked/c.txt" "src cooked/tuned.f90" "dum
 [ "$(grep '^N ' cooked/dump | tr '\n' ' ')" = "N tuned " ] || fail "cooked: needs were $(grep '^N ' cooked/dump | tr '\n' ' ')"
 [ "$(sources cooked/order | tr '\n' ' ')" = 'cooked/tuned.f90 cooked/c.F90 ' ] || fail "cooked: order was $(cat cooked/order)"
 
+# Scenario: a source that comes without a text
+# Given a .f90 source with a use under #ifdef and another one under its #else
+# When the scanner runs
+# Then it reads both, as it does not know which branch is on
+mkdir -p plain
+printf 'module p\n#ifdef TUNED\n  use tuned\n#else\n  use untuned\n#endif\nend module\n' > plain/p.f90
+params plain "src plain/p.f90" "dump plain/dump"
+"$scanner" plain/params || fail "plain: scanner failed"
+[ "$(grep '^N ' plain/dump | tr '\n' ' ')" = "N tuned N untuned " ] || fail "plain: needs were $(grep '^N ' plain/dump | tr '\n' ' ')"
+
 # Scenario: one header with a module, in the text of two sources
 # Given two sources whose texts hold module shk after a line marker that names shared.h
 # And one text has the markers of gfortran, the other those of flang
