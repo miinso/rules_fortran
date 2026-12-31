@@ -1,3 +1,7 @@
+From Reference-LAPACK, under the license of LAPACK (https://github.com/Reference-LAPACK/lapack/blob/master/LICENSE):
+https://github.com/Reference-LAPACK/lapack/pull/1297
+https://github.com/Reference-LAPACK/lapack/pull/1401
+
 diff --git a/TESTING/EIG/cdrgev.f b/TESTING/EIG/cdrgev.f
 index b9ff39d..3e08cad 100644
 --- a/TESTING/EIG/cdrgev.f

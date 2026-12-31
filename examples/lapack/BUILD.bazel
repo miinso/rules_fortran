@@ -1,3 +1,6 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 load("@rules_fortran//fortran:defs.bzl", "fortran_test")
 load("@rules_python//python:defs.bzl", "py_binary", "py_test")
 

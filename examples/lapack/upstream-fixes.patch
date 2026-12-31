@@ -1,3 +1,8 @@
+From Reference-LAPACK, under the license of LAPACK (https://github.com/Reference-LAPACK/lapack/blob/master/LICENSE):
+https://github.com/Reference-LAPACK/lapack/pull/1131
+https://github.com/Reference-LAPACK/lapack/pull/1187
+https://github.com/Reference-LAPACK/lapack/pull/1346
+
 diff --git a/SRC/cgeqp3rk.f b/SRC/cgeqp3rk.f
 index b0173f6..e158d11 100644
 --- a/SRC/cgeqp3rk.f
