@@ -1,3 +1,7 @@
+For files of Reference-LAPACK, under the license of LAPACK (https://github.com/Reference-LAPACK/lapack/blob/master/LICENSE).
+The comparison has a fix upstream too:
+https://github.com/Reference-LAPACK/lapack/pull/1264
+
 diff --git a/TESTING/cblat1.f b/TESTING/cblat1.f
 index 82798fe..67bc3ea 100644
 --- a/TESTING/cblat1.f

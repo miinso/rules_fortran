@@ -16,14 +16,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # arm64 has fused multiply-add, x86_64 does not by default
         os: [ubuntu-latest, ubuntu-24.04-arm]
         # opt puts -O2 on the library, fastbuild leaves it without optimization
         mode: [fastbuild, opt]
-        exclude:
-          # ced and sec fail here, both are too strict for fused multiply-add
-          - os: ubuntu-24.04-arm
-            mode: fastbuild
         include:
           - os: ubuntu-latest
             name: Linux x86_64

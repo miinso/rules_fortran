@@ -1,3 +1,6 @@
+From Reference-LAPACK, under the license of LAPACKE (https://github.com/Reference-LAPACK/lapack/blob/master/LAPACKE/LICENSE):
+https://github.com/Reference-LAPACK/lapack/pull/1164
+
 From 548f62369e201d6ddeed4abd296102d2d11de1d6 Mon Sep 17 00:00:00 2001
 From: =?UTF-8?q?Micha=C5=82=20G=C3=B3rny?= <mgorny@quansight.com>
 Date: Thu, 6 Nov 2025 17:52:51 +0100

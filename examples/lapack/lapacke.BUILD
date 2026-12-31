@@ -1,3 +1,6 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """
 BUILD file for LAPACKE 3.12.1 - C Interface to LAPACK
 
