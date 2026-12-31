@@ -16,6 +16,11 @@ _FIXED_FORM_EXTENSIONS = ["f", "F"]
 _FREE_FORM_EXTENSIONS = ["f90", "f95", "f03", "f08", "F90", "F95", "F03", "F08"]
 _PREPROCESSED_EXTENSIONS = ["F", "F90", "F95", "F03", "F08"]
 
+# flang and gfortran take the current directory from here, if it is right. bazel does
+# the same for c: on linux no home or sandbox path gets into an object or a preprocessed
+# text. other systems have no /proc, and it changes nothing there
+_NO_BUILD_PATH = {"PWD": "/proc/self/cwd"}
+
 # attrs of every rule that compiles sources (fortran_library, fortran_binary, fortran_test)
 COMPILE_ATTRS = {
     "copts": attr.string_list(
@@ -276,6 +281,7 @@ def _preprocess_for_scan(ctx, toolchain, src):
             transitive = [toolchain.all_files],
         ),
         outputs = [text],
+        env = _NO_BUILD_PATH,
         mnemonic = "FortranPreprocess",
         progress_message = "Preprocessing Fortran {} for the module order".format(src.short_path),
         toolchain = "@rules_fortran//fortran:toolchain_type",
@@ -510,6 +516,7 @@ def compile_fortran(ctx, toolchain, src, modules, copts, defines = [], includes 
             transitive = [modules, toolchain.all_files],
         ),
         outputs = [obj, module_output_dir],
+        env = _NO_BUILD_PATH,
         mnemonic = "FortranCompile",
         progress_message = "Compiling Fortran {}".format(src.short_path),
         toolchain = "@rules_fortran//fortran:toolchain_type",

@@ -1,0 +1,29 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("//fortran:defs.bzl", "fortran_binary")
+load(":object_paths_test.bzl", "object_paths_test_suite")
+
+object_paths_test_suite(name = "object_paths_actions_test")
+
+fortran_binary(
+    name = "says",
+    srcs = ["says.f90"],
+)
+
+# Scenario: an object holds no path of the build machine
+# Given a program that prints, so its object names the source file
+# When Bazel builds the program on Linux
+# Then the program names the source file
+# And the program holds no path into the directory in which Bazel ran the compiler
+sh_test(
+    name = "object_paths_test",
+    srcs = ["object_paths_test.sh"],
+    args = ["$(rlocationpath :says)"],
+    data = [
+        ":says",
+        "@bazel_tools//tools/bash/runfiles",
+    ],
+    target_compatible_with = ["@platforms//os:linux"],
+)
