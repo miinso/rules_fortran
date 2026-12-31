@@ -36,6 +36,24 @@ fortran_test(
     ],
 )
 
+# Rank of a complex matrix
+fortran_test(
+    name = "rank",
+    srcs = ["rank.f90"],
+    deps = [
+        "@lapack//:complex",
+        "@lapack//:complex16",
+    ],
+)
+
+# the runner itself, with a program that fails in each way
+py_test(
+    name = "run_test",
+    size = "small",
+    srcs = ["run_test.py"],
+    data = ["run.py"],
+)
+
 # =============================================================================
 # LAPACK Test Suite
 # =============================================================================

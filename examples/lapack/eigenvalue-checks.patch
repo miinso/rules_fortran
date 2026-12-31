@@ -1,0 +1,520 @@
+--- a/TESTING/EIG/cdrgev.f
++++ b/TESTING/EIG/cdrgev.f
+@@ -450,2 +450,4 @@
+       COMPLEX            CLARND
++      LOGICAL            SISNAN
++      EXTERNAL           SISNAN
+       EXTERNAL           ILAENV, SLAMCH, CLARND
+@@ -790,2 +792,8 @@
+   120       CONTINUE
++            RESULT( 5 ) = RESULT( 5 )*ULPINV
++            DO J = 1, N
++               IF( SISNAN( ABS( ALPHA( J )-ALPHA1( J ) )+
++     $             ABS( BETA( J )-BETA1( J ) ) ) )
++     $            RESULT( 5 ) = ULPINV
++            END DO
+ *
+@@ -816,2 +824,8 @@
+   130       CONTINUE
++            RESULT( 6 ) = RESULT( 6 )*ULPINV
++            DO J = 1, N
++               IF( SISNAN( ABS( ALPHA( J )-ALPHA1( J ) )+
++     $             ABS( BETA( J )-BETA1( J ) ) ) )
++     $            RESULT( 6 ) = ULPINV
++            END DO
+ *
+@@ -849,2 +863,8 @@
+   160       CONTINUE
++            RESULT( 7 ) = RESULT( 7 )*ULPINV
++            DO J = 1, N
++               IF( SISNAN( ABS( ALPHA( J )-ALPHA1( J ) )+
++     $             ABS( BETA( J )-BETA1( J ) ) ) )
++     $            RESULT( 7 ) = ULPINV
++            END DO
+ *
+--- a/TESTING/EIG/ddrgev.f
++++ b/TESTING/EIG/ddrgev.f
+@@ -454,2 +454,4 @@
+       DOUBLE PRECISION   DLAMCH, DLARND
++      LOGICAL            DISNAN
++      EXTERNAL           DISNAN
+       EXTERNAL           ILAENV, DLAMCH, DLARND
+@@ -792,2 +794,9 @@
+   120       CONTINUE
++            RESULT( 5 ) = RESULT( 5 )*ULPINV
++            DO J = 1, N
++               IF( DISNAN( ABS( ALPHAR( J )-ALPHR1( J ) )+
++     $             ABS( ALPHAI( J )-ALPHI1( J ) )+
++     $             ABS( BETA( J )-BETA1( J ) ) ) )
++     $            RESULT( 5 ) = ULPINV
++            END DO
+ *
+@@ -822,2 +831,9 @@
+   130       CONTINUE
++            RESULT( 6 ) = RESULT( 6 )*ULPINV
++            DO J = 1, N
++               IF( DISNAN( ABS( ALPHAR( J )-ALPHR1( J ) )+
++     $             ABS( ALPHAI( J )-ALPHI1( J ) )+
++     $             ABS( BETA( J )-BETA1( J ) ) ) )
++     $            RESULT( 6 ) = ULPINV
++            END DO
+ *
+@@ -859,2 +875,9 @@
+   160       CONTINUE
++            RESULT( 7 ) = RESULT( 7 )*ULPINV
++            DO J = 1, N
++               IF( DISNAN( ABS( ALPHAR( J )-ALPHR1( J ) )+
++     $             ABS( ALPHAI( J )-ALPHI1( J ) )+
++     $             ABS( BETA( J )-BETA1( J ) ) ) )
++     $            RESULT( 7 ) = ULPINV
++            END DO
+ *
+--- a/TESTING/EIG/sdrgev.f
++++ b/TESTING/EIG/sdrgev.f
+@@ -454,2 +454,4 @@
+       REAL               SLAMCH, SLARND
++      LOGICAL            SISNAN
++      EXTERNAL           SISNAN
+       EXTERNAL           ILAENV, SLAMCH, SLARND
+@@ -792,2 +794,9 @@
+   120       CONTINUE
++            RESULT( 5 ) = RESULT( 5 )*ULPINV
++            DO J = 1, N
++               IF( SISNAN( ABS( ALPHAR( J )-ALPHR1( J ) )+
++     $             ABS( ALPHAI( J )-ALPHI1( J ) )+
++     $             ABS( BETA( J )-BETA1( J ) ) ) )
++     $            RESULT( 5 ) = ULPINV
++            END DO
+ *
+@@ -822,2 +831,9 @@
+   130       CONTINUE
++            RESULT( 6 ) = RESULT( 6 )*ULPINV
++            DO J = 1, N
++               IF( SISNAN( ABS( ALPHAR( J )-ALPHR1( J ) )+
++     $             ABS( ALPHAI( J )-ALPHI1( J ) )+
++     $             ABS( BETA( J )-BETA1( J ) ) ) )
++     $            RESULT( 6 ) = ULPINV
++            END DO
+ *
+@@ -859,2 +875,9 @@
+   160       CONTINUE
++            RESULT( 7 ) = RESULT( 7 )*ULPINV
++            DO J = 1, N
++               IF( SISNAN( ABS( ALPHAR( J )-ALPHR1( J ) )+
++     $             ABS( ALPHAI( J )-ALPHI1( J ) )+
++     $             ABS( BETA( J )-BETA1( J ) ) ) )
++     $            RESULT( 7 ) = ULPINV
++            END DO
+ *
+--- a/TESTING/EIG/zdrgev.f
++++ b/TESTING/EIG/zdrgev.f
+@@ -450,2 +450,4 @@
+       COMPLEX*16         ZLARND
++      LOGICAL            DISNAN
++      EXTERNAL           DISNAN
+       EXTERNAL           ILAENV, DLAMCH, ZLARND
+@@ -790,2 +792,8 @@
+   120       CONTINUE
++            RESULT( 5 ) = RESULT( 5 )*ULPINV
++            DO J = 1, N
++               IF( DISNAN( ABS( ALPHA( J )-ALPHA1( J ) )+
++     $             ABS( BETA( J )-BETA1( J ) ) ) )
++     $            RESULT( 5 ) = ULPINV
++            END DO
+ *
+@@ -816,2 +824,8 @@
+   130       CONTINUE
++            RESULT( 6 ) = RESULT( 6 )*ULPINV
++            DO J = 1, N
++               IF( DISNAN( ABS( ALPHA( J )-ALPHA1( J ) )+
++     $             ABS( BETA( J )-BETA1( J ) ) ) )
++     $            RESULT( 6 ) = ULPINV
++            END DO
+ *
+@@ -849,2 +863,8 @@
+   160       CONTINUE
++            RESULT( 7 ) = RESULT( 7 )*ULPINV
++            DO J = 1, N
++               IF( DISNAN( ABS( ALPHA( J )-ALPHA1( J ) )+
++     $             ABS( BETA( J )-BETA1( J ) ) ) )
++     $            RESULT( 7 ) = ULPINV
++            END DO
+ *
+--- a/TESTING/EIG/cdrgev3.f
++++ b/TESTING/EIG/cdrgev3.f
+@@ -450,2 +450,4 @@
+       COMPLEX            CLARND
++      LOGICAL            SISNAN
++      EXTERNAL           SISNAN
+       EXTERNAL           ILAENV, SLAMCH, CLARND
+@@ -798,2 +800,8 @@
+   120       CONTINUE
++            RESULT( 5 ) = RESULT( 5 )*ULPINV
++            DO J = 1, N
++               IF( SISNAN( ABS( ALPHA( J )-ALPHA1( J ) )+
++     $             ABS( BETA( J )-BETA1( J ) ) ) )
++     $            RESULT( 5 ) = ULPINV
++            END DO
+ *
+@@ -825,2 +833,8 @@
+   130       CONTINUE
++            RESULT( 6 ) = RESULT( 6 )*ULPINV
++            DO J = 1, N
++               IF( SISNAN( ABS( ALPHA( J )-ALPHA1( J ) )+
++     $             ABS( BETA( J )-BETA1( J ) ) ) )
++     $            RESULT( 6 ) = ULPINV
++            END DO
+ *
+@@ -859,2 +873,8 @@
+   160       CONTINUE
++            RESULT( 7 ) = RESULT( 7 )*ULPINV
++            DO J = 1, N
++               IF( SISNAN( ABS( ALPHA( J )-ALPHA1( J ) )+
++     $             ABS( BETA( J )-BETA1( J ) ) ) )
++     $            RESULT( 7 ) = ULPINV
++            END DO
+ *
+--- a/TESTING/EIG/ddrgev3.f
++++ b/TESTING/EIG/ddrgev3.f
+@@ -454,2 +454,4 @@
+       DOUBLE PRECISION   DLAMCH, DLARND
++      LOGICAL            DISNAN
++      EXTERNAL           DISNAN
+       EXTERNAL           ILAENV, DLAMCH, DLARND
+@@ -827,2 +829,9 @@
+   120       CONTINUE
++            RESULT( 5 ) = RESULT( 5 )*ULPINV
++            DO J = 1, N
++               IF( DISNAN( ABS( ALPHAR( J )-ALPHR1( J ) )+
++     $             ABS( ALPHAI( J )-ALPHI1( J ) )+
++     $             ABS( BETA( J )-BETA1( J ) ) ) )
++     $            RESULT( 5 ) = ULPINV
++            END DO
+ *
+@@ -857,2 +866,9 @@
+   130       CONTINUE
++            RESULT( 6 ) = RESULT( 6 )*ULPINV
++            DO J = 1, N
++               IF( DISNAN( ABS( ALPHAR( J )-ALPHR1( J ) )+
++     $             ABS( ALPHAI( J )-ALPHI1( J ) )+
++     $             ABS( BETA( J )-BETA1( J ) ) ) )
++     $            RESULT( 6 ) = ULPINV
++            END DO
+ *
+@@ -894,2 +910,9 @@
+   160       CONTINUE
++            RESULT( 7 ) = RESULT( 7 )*ULPINV
++            DO J = 1, N
++               IF( DISNAN( ABS( ALPHAR( J )-ALPHR1( J ) )+
++     $             ABS( ALPHAI( J )-ALPHI1( J ) )+
++     $             ABS( BETA( J )-BETA1( J ) ) ) )
++     $            RESULT( 7 ) = ULPINV
++            END DO
+ *
+--- a/TESTING/EIG/sdrgev3.f
++++ b/TESTING/EIG/sdrgev3.f
+@@ -454,2 +454,4 @@
+       REAL               SLAMCH, SLARND
++      LOGICAL            SISNAN
++      EXTERNAL           SISNAN
+       EXTERNAL           ILAENV, SLAMCH, SLARND
+@@ -796,2 +798,9 @@
+   120       CONTINUE
++            RESULT( 5 ) = RESULT( 5 )*ULPINV
++            DO J = 1, N
++               IF( SISNAN( ABS( ALPHAR( J )-ALPHR1( J ) )+
++     $             ABS( ALPHAI( J )-ALPHI1( J ) )+
++     $             ABS( BETA( J )-BETA1( J ) ) ) )
++     $            RESULT( 5 ) = ULPINV
++            END DO
+ *
+@@ -826,2 +835,9 @@
+   130       CONTINUE
++            RESULT( 6 ) = RESULT( 6 )*ULPINV
++            DO J = 1, N
++               IF( SISNAN( ABS( ALPHAR( J )-ALPHR1( J ) )+
++     $             ABS( ALPHAI( J )-ALPHI1( J ) )+
++     $             ABS( BETA( J )-BETA1( J ) ) ) )
++     $            RESULT( 6 ) = ULPINV
++            END DO
+ *
+@@ -863,2 +879,9 @@
+   160       CONTINUE
++            RESULT( 7 ) = RESULT( 7 )*ULPINV
++            DO J = 1, N
++               IF( SISNAN( ABS( ALPHAR( J )-ALPHR1( J ) )+
++     $             ABS( ALPHAI( J )-ALPHI1( J ) )+
++     $             ABS( BETA( J )-BETA1( J ) ) ) )
++     $            RESULT( 7 ) = ULPINV
++            END DO
+ *
+--- a/TESTING/EIG/zdrgev3.f
++++ b/TESTING/EIG/zdrgev3.f
+@@ -450,2 +450,4 @@
+       COMPLEX*16         ZLARND
++      LOGICAL            DISNAN
++      EXTERNAL           DISNAN
+       EXTERNAL           ILAENV, DLAMCH, ZLARND
+@@ -798,2 +800,8 @@
+   120       CONTINUE
++            RESULT( 5 ) = RESULT( 5 )*ULPINV
++            DO J = 1, N
++               IF( DISNAN( ABS( ALPHA( J )-ALPHA1( J ) )+
++     $             ABS( BETA( J )-BETA1( J ) ) ) )
++     $            RESULT( 5 ) = ULPINV
++            END DO
+ *
+@@ -824,2 +832,8 @@
+   130       CONTINUE
++            RESULT( 6 ) = RESULT( 6 )*ULPINV
++            DO J = 1, N
++               IF( DISNAN( ABS( ALPHA( J )-ALPHA1( J ) )+
++     $             ABS( BETA( J )-BETA1( J ) ) ) )
++     $            RESULT( 6 ) = ULPINV
++            END DO
+ *
+@@ -857,2 +871,8 @@
+   160       CONTINUE
++            RESULT( 7 ) = RESULT( 7 )*ULPINV
++            DO J = 1, N
++               IF( DISNAN( ABS( ALPHA( J )-ALPHA1( J ) )+
++     $             ABS( BETA( J )-BETA1( J ) ) ) )
++     $            RESULT( 7 ) = ULPINV
++            END DO
+ *
+--- a/TESTING/EIG/cdrvev.f
++++ b/TESTING/EIG/cdrvev.f
+@@ -441,2 +441,4 @@
+       REAL               SCNRM2, SLAMCH
++      LOGICAL            SISNAN
++      EXTERNAL           SISNAN
+       EXTERNAL           SCNRM2, SLAMCH
+@@ -809,2 +811,6 @@
+      $                       MAX( WNRM, WDIF ) ) )
++               DO J = 1, N
++                  IF( SISNAN( ABS( W( J )-W1( J ) ) ) )
++     $               RESULT( 5 ) = ULPINV
++               END DO
+ *
+@@ -834,2 +840,6 @@
+      $                       MAX( WNRM, WDIF ) ) )
++               DO J = 1, N
++                  IF( SISNAN( ABS( W( J )-W1( J ) ) ) )
++     $               RESULT( 5 ) = ULPINV
++               END DO
+ *
+@@ -868,2 +878,6 @@
+      $                       MAX( WNRM, WDIF ) ) )
++               DO J = 1, N
++                  IF( SISNAN( ABS( W( J )-W1( J ) ) ) )
++     $               RESULT( 5 ) = ULPINV
++               END DO
+ *
+--- a/TESTING/EIG/ddrvev.f
++++ b/TESTING/EIG/ddrvev.f
+@@ -451,2 +451,4 @@
+       DOUBLE PRECISION   DLAMCH, DLAPY2, DNRM2
++      LOGICAL            DISNAN
++      EXTERNAL           DISNAN
+       EXTERNAL           DLAMCH, DLAPY2, DNRM2
+@@ -839,2 +841,7 @@
+      $                       MAX( WNRM, WDIF ) ) )
++               DO J = 1, N
++                  IF( DISNAN( ABS( WR( J )-WR1( J ) )+
++     $                ABS( WI( J )-WI1( J ) ) ) )
++     $               RESULT( 5 ) = ULPINV
++               END DO
+ *
+@@ -866,2 +873,7 @@
+      $                       MAX( WNRM, WDIF ) ) )
++               DO J = 1, N
++                  IF( DISNAN( ABS( WR( J )-WR1( J ) )+
++     $                ABS( WI( J )-WI1( J ) ) ) )
++     $               RESULT( 5 ) = ULPINV
++               END DO
+ *
+@@ -902,2 +914,7 @@
+      $                       MAX( WNRM, WDIF ) ) )
++               DO J = 1, N
++                  IF( DISNAN( ABS( WR( J )-WR1( J ) )+
++     $                ABS( WI( J )-WI1( J ) ) ) )
++     $               RESULT( 5 ) = ULPINV
++               END DO
+ *
+--- a/TESTING/EIG/sdrvev.f
++++ b/TESTING/EIG/sdrvev.f
+@@ -451,2 +451,4 @@
+       REAL               SLAMCH, SLAPY2, SNRM2
++      LOGICAL            SISNAN
++      EXTERNAL           SISNAN
+       EXTERNAL           SLAMCH, SLAPY2, SNRM2
+@@ -839,2 +841,7 @@
+      $                       MAX( WNRM, WDIF ) ) )
++               DO J = 1, N
++                  IF( SISNAN( ABS( WR( J )-WR1( J ) )+
++     $                ABS( WI( J )-WI1( J ) ) ) )
++     $               RESULT( 5 ) = ULPINV
++               END DO
+ *
+@@ -866,2 +873,7 @@
+      $                       MAX( WNRM, WDIF ) ) )
++               DO J = 1, N
++                  IF( SISNAN( ABS( WR( J )-WR1( J ) )+
++     $                ABS( WI( J )-WI1( J ) ) ) )
++     $               RESULT( 5 ) = ULPINV
++               END DO
+ *
+@@ -902,2 +914,7 @@
+      $                       MAX( WNRM, WDIF ) ) )
++               DO J = 1, N
++                  IF( SISNAN( ABS( WR( J )-WR1( J ) )+
++     $                ABS( WI( J )-WI1( J ) ) ) )
++     $               RESULT( 5 ) = ULPINV
++               END DO
+ *
+--- a/TESTING/EIG/zdrvev.f
++++ b/TESTING/EIG/zdrvev.f
+@@ -441,2 +441,4 @@
+       DOUBLE PRECISION   DLAMCH, DZNRM2
++      LOGICAL            DISNAN
++      EXTERNAL           DISNAN
+       EXTERNAL           DLAMCH, DZNRM2
+@@ -809,2 +811,6 @@
+      $                       MAX( WNRM, WDIF ) ) )
++               DO J = 1, N
++                  IF( DISNAN( ABS( W( J )-W1( J ) ) ) )
++     $               RESULT( 5 ) = ULPINV
++               END DO
+ *
+@@ -834,2 +840,6 @@
+      $                       MAX( WNRM, WDIF ) ) )
++               DO J = 1, N
++                  IF( DISNAN( ABS( W( J )-W1( J ) ) ) )
++     $               RESULT( 5 ) = ULPINV
++               END DO
+ *
+@@ -868,2 +878,6 @@
+      $                       MAX( WNRM, WDIF ) ) )
++               DO J = 1, N
++                  IF( DISNAN( ABS( W( J )-W1( J ) ) ) )
++     $               RESULT( 5 ) = ULPINV
++               END DO
+ *
+--- a/TESTING/EIG/cget23.f
++++ b/TESTING/EIG/cget23.f
+@@ -416,2 +416,4 @@
+       REAL               SCNRM2, SLAMCH
++      LOGICAL            SISNAN
++      EXTERNAL           SISNAN
+       EXTERNAL           LSAME, SCNRM2, SLAMCH
+@@ -590,2 +592,6 @@
+      $                 MAX( WNRM, WDIF ) ) )
++         DO J = 1, N
++            IF( SISNAN( ABS( W( J )-W1( J ) ) ) )
++     $         RESULT( 5 ) = ULPINV
++         END DO
+ *
+@@ -645,2 +651,6 @@
+      $                 MAX( WNRM, WDIF ) ) )
++         DO J = 1, N
++            IF( SISNAN( ABS( W( J )-W1( J ) ) ) )
++     $         RESULT( 5 ) = ULPINV
++         END DO
+ *
+@@ -709,2 +719,6 @@
+      $                 MAX( WNRM, WDIF ) ) )
++         DO J = 1, N
++            IF( SISNAN( ABS( W( J )-W1( J ) ) ) )
++     $         RESULT( 5 ) = ULPINV
++         END DO
+ *
+--- a/TESTING/EIG/dget23.f
++++ b/TESTING/EIG/dget23.f
+@@ -424,2 +424,4 @@
+       DOUBLE PRECISION   DLAMCH, DLAPY2, DNRM2
++      LOGICAL            DISNAN
++      EXTERNAL           DISNAN
+       EXTERNAL           LSAME, DLAMCH, DLAPY2, DNRM2
+@@ -612,2 +614,7 @@
+      $                 MAX( WNRM, WDIF ) ) )
++         DO J = 1, N
++            IF( DISNAN( ABS( WR( J )-WR1( J ) )+
++     $          ABS( WI( J )-WI1( J ) ) ) )
++     $         RESULT( 5 ) = ULPINV
++         END DO
+ *
+@@ -669,2 +676,7 @@
+      $                 MAX( WNRM, WDIF ) ) )
++         DO J = 1, N
++            IF( DISNAN( ABS( WR( J )-WR1( J ) )+
++     $          ABS( WI( J )-WI1( J ) ) ) )
++     $         RESULT( 5 ) = ULPINV
++         END DO
+ *
+@@ -735,2 +747,7 @@
+      $                 MAX( WNRM, WDIF ) ) )
++         DO J = 1, N
++            IF( DISNAN( ABS( WR( J )-WR1( J ) )+
++     $          ABS( WI( J )-WI1( J ) ) ) )
++     $         RESULT( 5 ) = ULPINV
++         END DO
+ *
+--- a/TESTING/EIG/sget23.f
++++ b/TESTING/EIG/sget23.f
+@@ -424,2 +424,4 @@
+       REAL               SLAMCH, SLAPY2, SNRM2
++      LOGICAL            SISNAN
++      EXTERNAL           SISNAN
+       EXTERNAL           LSAME, SLAMCH, SLAPY2, SNRM2
+@@ -612,2 +614,7 @@
+      $                 MAX( WNRM, WDIF ) ) )
++         DO J = 1, N
++            IF( SISNAN( ABS( WR( J )-WR1( J ) )+
++     $          ABS( WI( J )-WI1( J ) ) ) )
++     $         RESULT( 5 ) = ULPINV
++         END DO
+ *
+@@ -669,2 +676,7 @@
+      $                 MAX( WNRM, WDIF ) ) )
++         DO J = 1, N
++            IF( SISNAN( ABS( WR( J )-WR1( J ) )+
++     $          ABS( WI( J )-WI1( J ) ) ) )
++     $         RESULT( 5 ) = ULPINV
++         END DO
+ *
+@@ -735,2 +747,7 @@
+      $                 MAX( WNRM, WDIF ) ) )
++         DO J = 1, N
++            IF( SISNAN( ABS( WR( J )-WR1( J ) )+
++     $          ABS( WI( J )-WI1( J ) ) ) )
++     $         RESULT( 5 ) = ULPINV
++         END DO
+ *
+--- a/TESTING/EIG/zget23.f
++++ b/TESTING/EIG/zget23.f
+@@ -416,2 +416,4 @@
+       DOUBLE PRECISION   DLAMCH, DZNRM2
++      LOGICAL            DISNAN
++      EXTERNAL           DISNAN
+       EXTERNAL           LSAME, DLAMCH, DZNRM2
+@@ -590,2 +592,6 @@
+      $                 MAX( WNRM, WDIF ) ) )
++         DO J = 1, N
++            IF( DISNAN( ABS( W( J )-W1( J ) ) ) )
++     $         RESULT( 5 ) = ULPINV
++         END DO
+ *
+@@ -645,2 +651,6 @@
+      $                 MAX( WNRM, WDIF ) ) )
++         DO J = 1, N
++            IF( DISNAN( ABS( W( J )-W1( J ) ) ) )
++     $         RESULT( 5 ) = ULPINV
++         END DO
+ *
+@@ -709,2 +719,6 @@
+      $                 MAX( WNRM, WDIF ) ) )
++         DO J = 1, N
++            IF( DISNAN( ABS( W( J )-W1( J ) ) ) )
++     $         RESULT( 5 ) = ULPINV
++         END DO
+ *

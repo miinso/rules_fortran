@@ -72,3 +72,11 @@ fortran_test(
         "z",
     ]
 ]
+
+# the runner itself, with a program that fails in each way
+py_test(
+    name = "run_test",
+    size = "small",
+    srcs = ["run_test.py"],
+    data = ["run.py"],
+)
