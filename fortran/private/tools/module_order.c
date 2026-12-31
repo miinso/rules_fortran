@@ -860,9 +860,8 @@ static void scan_file(size_t owner, const str* path, int fixed_form, int preproc
             }
             continue;
         }
-        /* cpp joins a line that ends in a backslash with the next one. in a text it
-         * has done so, but not in a file that the text INCLUDEs */
-        if (preprocessed && !cooked) {
+        /* cpp joins a line that ends in a backslash with the next one */
+        if (preprocessed) {
             while (ends_in_backslash(&line)) {
                 cut(&line, len_trim(line.s, line.n) - 1);
                 if (!next_record(&data, &pos, &more)) break;

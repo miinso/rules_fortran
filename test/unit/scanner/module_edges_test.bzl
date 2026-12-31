@@ -75,7 +75,7 @@ def module_edges_test(name, edges):
     sh_test(
         name = name,
         size = "small",
-        srcs = ["module_edges_test.sh"],
+        srcs = ["compare_edges.sh"],
         args = args,
         data = data,
     )

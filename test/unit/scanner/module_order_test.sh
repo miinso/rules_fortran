@@ -158,25 +158,24 @@ case "$out" in
   *) fail "mark: message was: $out" ;;
 esac
 
-# Scenario: two sources that include one module file
-# Given a.f90 and b.f90, which include the file of module shk, and u.f90, which uses shk
-# And c.f90, which includes the file too and uses the module of u.f90
+# Scenario: sources that include one module file
+# Given a.f90, b.f90 and c.f90, which include the file of module shk
+# And u.f90, listed after a.f90, which uses shk
 # When the scanner runs
-# Then each of the sources that write shk.mod comes after the one before it
-# And a source that writes it again comes after the source that reads it
+# Then u.f90 comes after a.f90, the last source before it that writes shk.mod
+# And b.f90 comes after both, as it writes the file that u.f90 reads
+# And c.f90 comes after b.f90 alone
 mkdir -p twice
 printf 'module shk\nend module\n' > twice/shk.inc
-printf "include 'shk.inc'\nmodule a\nend module\n" > twice/a.f90
-printf "include 'shk.inc'\nmodule b\nend module\n" > twice/b.f90
-printf "include 'shk.inc'\nmodule c\n  use u\nend module\n" > twice/c.f90
+for m in a b c; do printf "include 'shk.inc'\nmodule $m\nend module\n" > "twice/$m.f90"; done
 printf 'module u\n  use shk\nend module\n' > twice/u.f90
-params twice "file twice/shk.inc" "src twice/a.f90" "src twice/b.f90" "src twice/c.f90" "src twice/u.f90"
+params twice "file twice/shk.inc" "src twice/a.f90" "src twice/u.f90" "src twice/b.f90" "src twice/c.f90"
 "$scanner" twice/params || fail "twice: scanner failed"
 expected=$(printf '%s\n' \
   "src twice/a.f90" "module shk" "module a" \
-  "src twice/b.f90" "after 0" "module shk" "module b" \
-  "src twice/u.f90" "after 1" "module u" \
-  "src twice/c.f90" "after 2" "after 1" "module shk" "module c")
+  "src twice/u.f90" "after 0" "module u" \
+  "src twice/b.f90" "after 0" "after 1" "module shk" "module b" \
+  "src twice/c.f90" "after 2" "module shk" "module c")
 [ "$(cat twice/order)" = "$expected" ] || fail "twice: order was $(cat twice/order)"
 
 # Scenario: a fixed-form statement right before a header
@@ -243,20 +242,16 @@ params wrap "option fixed-line-length 132" "src wrap/a.F" "text wrap/a.txt" "src
 [ "$(grep '^N ' wrap/dump | tr '\n' ' ')" = "N mod_past_column_72 N other_past_column_72 " ] ||
   fail "wrap: needs were $(grep '^N ' wrap/dump | tr '\n' ' ')"
 
-# Scenario: a double quote in the path of a marker
-# Given two texts whose sources differ after a double quote in the path, each with module dup
+# Scenario: a double quote in the path of a header
+# Given two texts with a module of one header, whose path holds a double quote
 # And one text has gfortran's marker, with \" in it, the other flang's, with " alone
 # When the scanner runs
-# Then it fails and names the two sources
+# Then it succeeds, as one file is one definition
 mkdir -p quoted
-printf '# 1 "quoted/a\\"1.F90"\nmodule dup\nend module\n' > quoted/1.txt
-printf '#line "./quoted/a"2.F90" 1\n      module dup\n      end module\n' > quoted/2.txt
-params quoted 'src quoted/a"1.F90' "text quoted/1.txt" 'src quoted/a"2.F90' "text quoted/2.txt"
-out=$("$scanner" quoted/params 2>&1) && fail "quoted: scanner succeeded with two definitions"
-case "$out" in
-  *"module 'dup' is defined by both quoted/a\"1.F90 and quoted/a\"2.F90"*) ;;
-  *) fail "quoted: message was: $out" ;;
-esac
+printf '# 1 "quoted/a.F90"\n# 1 "quoted/in\\"ch.h" 1\nmodule shk\nend module\n# 2 "quoted/a.F90" 2\n' > quoted/a.txt
+printf '#line "./quoted/in"ch.h" 1\n      module shk\n      end module\n#line "./quoted/b.F90" 2\n' > quoted/b.txt
+params quoted 'file quoted/in"ch.h' "src quoted/a.F90" "text quoted/a.txt" "src quoted/b.F90" "text quoted/b.txt"
+out=$("$scanner" quoted/params 2>&1) || fail "quoted: scanner failed: $out"
 
 # Scenario: a backslash line in a file that a text INCLUDEs
 # Given a text with an INCLUDE line, which the compiler leaves in its -E output

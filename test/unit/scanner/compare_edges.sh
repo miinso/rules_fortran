@@ -2,7 +2,7 @@
 # Copyright 2025-2026 Minseo Park and contributors
 # SPDX-License-Identifier: Apache-2.0
 # compares the `after` lines of order files with the edges that a test expects
-# usage: module_edges_test.sh <edges file> <package> <library>=<order file>...
+# usage: compare_edges.sh <edges file> <package> <library>=<order file>...
 set -uo pipefail
 
 # --- begin runfiles.bash initialization v3 ---

@@ -318,7 +318,7 @@ module_edges_test(
     },
 )
 
-# Scenario: one header with a module in several sources
+# Scenario: one header with a module in two sources
 # Given a free-form and a fixed-form source that #include a header with a module
 # And a source that uses the module
 # When Bazel builds the library
