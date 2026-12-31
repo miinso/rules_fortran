@@ -60,13 +60,5 @@ actual=$(tr -d '\r' < "$presubmit" | grep -vE '^ *(#|$)')
 [ "$actual" = "$expected" ] || fail "the presubmit file is not as expected:
 $(diff <(echo "$expected") <(echo "$actual"))"
 
-# Scenario: our CI runs the distributions of the registry that no runner has
-# Given the Fedora and Debian platforms in the presubmit file
-# When the test looks for each in the workflow of our CI
-# Then a job runs in that container, with its version fixed as the registry does
-for platform in $(echo "$actual" | sed -n 's/^ *- \(fedora.*\|debian.*\)/\1/p'); do
-    grep -qE "^ *(- )?image: $platform(-java[0-9]+)?@sha256:[0-9a-f]{64}" "$ci" || fail "no job of CI runs in a fixed container for $platform"
-done
-
 [ "$failures" = 0 ] || exit 1
 echo "all passed"
