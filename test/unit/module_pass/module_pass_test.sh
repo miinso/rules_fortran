@@ -180,18 +180,6 @@ run again 2 && fail "again: succeeded"
 grep -q "error in a" again/log || fail "again: printed $(cat again/log)"
 [ "$(ls again/out)" = "b.mod" ] || fail "again: left $(ls again/out)"
 
-# Scenario: two sources that hold one module
-# Given two sources that include one file with a module, each of which leaves a note when the other one runs
-# When the pass runs with up to 2 at a time
-# Then it succeeds, and no source left a note
-mkdir -p shared
-for k in a b; do
-  printf 'mkdir shared/lock 2> /dev/null || echo > shared/note; sleep 0.3; rmdir shared/lock 2> /dev/null; echo %s > "$out/same.mod"\n' "$k" > "shared/$k"
-done
-printf '%s\n' "src shared/a" "module same" "src shared/b" "module same" "module b" > shared/order
-run shared 2 || fail "shared: failed: $(cat shared/log)"
-[ ! -e shared/note ] || fail "shared: both wrote the module at once"
-
 # Scenario: arguments with blanks, quotes and backslashes
 # Given a source whose path holds a blank
 # And compiler arguments with a blank, with double quotes and with a backslash at the end

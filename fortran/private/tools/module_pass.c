@@ -97,11 +97,6 @@ static char* read_all(const char* path) {
     return text;
 }
 
-static void wait_for(source* s, size_t dep) {
-    s->after = (size_t*)grow(s->after, (s->n_after + 1) * sizeof(size_t));
-    s->after[s->n_after++] = dep;
-}
-
 static void read_order(const char* path, const char* module_dir) {
     char *line = read_all(path), *end;
     char name[32];
@@ -122,17 +117,11 @@ static void read_order(const char* path, const char* module_dir) {
         } else if (strncmp(line, "after ", 6) == 0) {
             size_t dep = (size_t)strtoul(line + 6, NULL, 10);
             if (dep + 1 >= n_sources) die("a source comes after a later one in ", path);
-            wait_for(&sources[n_sources - 1], dep);
+            s = &sources[n_sources - 1];
+            s->after = (size_t*)grow(s->after, (s->n_after + 1) * sizeof(size_t));
+            s->after[s->n_after++] = dep;
         } else if (strncmp(line, "module ", 7) == 0) {
-            size_t k;
             if (n_sources == 0) die("a module without a source in ", path);
-            /* two sources can include one file with a module. the later one waits:
-             * gfortran writes <name>.mod0 and renames it, so two at once would fail */
-            for (k = n_modules; k-- > 0;)
-                if (modules[k].owner != n_sources - 1 && strcmp(modules[k].name, line + 7) == 0) {
-                    wait_for(&sources[n_sources - 1], modules[k].owner);
-                    break;
-                }
             modules = (module*)grow(modules, (n_modules + 1) * sizeof(module));
             modules[n_modules].name = line + 7;
             modules[n_modules].owner = n_sources - 1;
