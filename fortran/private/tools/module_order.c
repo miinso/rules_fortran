@@ -501,6 +501,18 @@ static void scan_once(size_t owner, const str* file, int fixed, int preprocessed
 
 /* reads an included file into the includer's source, if it is a declared file.
  * an undeclared or missing one is skipped: the compile reports it */
+static int read_declared(size_t owner, const char* dir, size_t dir_n, const char* name, size_t nn, int fixed,
+                         int preprocessed, int depth) {
+    str candidate = joined(dir, dir_n, name, nn);
+    int found = is_declared(&candidate);
+    if (found) scan_once(owner, &candidate, fixed, preprocessed, depth);
+    free(candidate.s);
+    return found;
+}
+
+/* looks where the compilers do. flang: next to the includer, in the working
+ * directory, in the include dirs. gfortran: next to the source, in the include
+ * dirs. a name with a file in two of these places is read as flang does */
 static void include_file(size_t owner, const str* includer, const char* name, size_t nn, int near_includer, int fixed,
                          int preprocessed, int depth) {
     str candidate;
@@ -516,23 +528,13 @@ static void include_file(size_t owner, const str* includer, const char* name, si
     if (near_includer) {
         /* the template that a tool made the source from is no input */
         if (!is_declared(includer)) includer = &srcs.v[owner];
-        candidate = joined(includer->s, dirname_length(includer), name, nn);
-        if (is_declared(&candidate)) {
-            scan_once(owner, &candidate, fixed, preprocessed, depth);
-            free(candidate.s);
-            return;
-        }
-        free(candidate.s);
+        if (read_declared(owner, includer->s, dirname_length(includer), name, nn, fixed, preprocessed, depth)) return;
     }
-    for (k = 0; k < include_dirs.n; k++) {
-        candidate = joined(include_dirs.v[k].s, include_dirs.v[k].n, name, nn);
-        if (is_declared(&candidate)) {
-            scan_once(owner, &candidate, fixed, preprocessed, depth);
-            free(candidate.s);
-            return;
-        }
-        free(candidate.s);
-    }
+    if (read_declared(owner, "", 0, name, nn, fixed, preprocessed, depth)) return;
+    for (k = 0; k < include_dirs.n; k++)
+        if (read_declared(owner, include_dirs.v[k].s, include_dirs.v[k].n, name, nn, fixed, preprocessed, depth)) return;
+    includer = &srcs.v[owner];
+    read_declared(owner, includer->s, dirname_length(includer), name, nn, fixed, preprocessed, depth);
 }
 
 /* #include "file" (searched next to the includer first) or #include <file> */

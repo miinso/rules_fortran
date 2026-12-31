@@ -226,6 +226,23 @@ params made "file made/hdr/par.h" "file made/hdr/more.inc" "src made/i.F90" "tex
 "$scanner" made/params || fail "made: scanner failed"
 [ "$(grep '^N ' made/dump)" = "N next_to_header" ] || fail "made: needs next to the header were $(grep '^N ' made/dump)"
 
+# Scenario: every place where a compiler looks for an include file
+# Given a source that includes by a path from the working directory, as flang finds it
+# And a file of an include dir that includes one next to the source, as gfortran finds it
+# And a file with the name of the first one in the include dir too
+# When the scanner runs
+# Then it reads the file of the working directory, and the one next to the source
+mkdir -p places/src places/hdr/places/src
+printf "module a\ninclude 'places/src/root.inc'\ninclude 'outer.inc'\nend module\n" > places/src/a.f90
+printf 'use from_root\n' > places/src/root.inc
+printf 'use from_include_dir\n' > places/hdr/places/src/root.inc
+printf "include 'inner.inc'\n" > places/hdr/outer.inc
+printf 'use next_to_source\n' > places/src/inner.inc
+params places "include places/hdr" "file places/src/root.inc" "file places/hdr/places/src/root.inc" "file places/hdr/outer.inc" \
+  "file places/src/inner.inc" "src places/src/a.f90" "dump places/dump"
+"$scanner" places/params || fail "places: scanner failed"
+[ "$(grep '^N ' places/dump | tr '\n' ' ')" = "N from_root N next_to_source " ] || fail "places: needs were $(grep '^N ' places/dump)"
+
 # Scenario: a text that flang wrapped at column 72
 # Given a fixed-form line width of 132, and a use whose name flang split with & in column 73
 # And a name of gfortran's text that runs past column 72 on one line
