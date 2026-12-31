@@ -25,22 +25,48 @@ ci="$(rlocation "$2")"
 failures=0
 fail() { echo "FAIL: $*" >&2; failures=$((failures + 1)); }
 
-# Scenario: every task of the registry runs in the smoke module
-# Given the presubmit file for the registry
-# When the test reads its keys at the top, and its module path
-# Then the test module is the one key, as a task beside it finds no `//test/...`
-# And the path is that of the smoke module
-keys=$(tr -d '\r' < "$presubmit" | grep -oE '^[a-z_]+:')
-[ "$keys" = "bcr_test_module:" ] || fail "the presubmit file has these keys at the top: $keys"
-grep -q 'module_path: "e2e/smoke"' "$presubmit" || fail "the presubmit file does not name the smoke module"
+# the list of Bazel lines in the matrix of our CI. while a line has no release, CI
+# runs another one for it: `matrix.bazel == '10.x' && '10.*'`
+lines=$(tr -d '\r' < "$ci" | sed -n "s/^ *bazel: *\[\(.*\)\]$/\1/p" | head -n 1 | tr -d "'")
+[ -n "$lines" ] || fail "no list of Bazel lines in $2"
+instead=$(tr -d '\r' < "$ci" | sed -n "s/^ *USE_BAZEL_VERSION: .*matrix.bazel == '\(.*\)' && '\(.*\)' || .*/\1 \2/p")
+[ -z "$instead" ] || lines="${lines/${instead% *}/${instead#* }}"
 
-# Scenario: the registry tests the Bazel lines of our CI
-# Given the presubmit file, and the workflow of our CI
-# When the test reads the list of Bazel lines in each
-# Then both lists are the same, with 10.* read as 10.x
-lines() { tr -d '\r' < "$1" | sed -n 's/^ *bazel: *\[\(.*\)\]$/\1/p' | head -n 1 | sed "s/\.\*/.x/g; s/'//g; s/ //g"; }
-[ -n "$(lines "$ci")" ] || fail "no list of Bazel lines in $2"
-[ "$(lines "$presubmit")" = "$(lines "$ci")" ] || fail "the registry has $(lines "$presubmit"), CI has $(lines "$ci")"
+# Scenario: the registry runs the smoke module alone, on the Bazel lines of our CI
+# Given the presubmit file for the registry, and the workflow of our CI
+# When the test reads the presubmit file without its comments
+# Then it holds one task, of the smoke module, for each platform and Bazel line
+# And no task beside the test module, as the registry finds no `//test/...`
+expected="bcr_test_module:
+  module_path: \"e2e/smoke\"
+  matrix:
+    platform:
+      - ubuntu2404
+      - ubuntu2404_arm64
+      - debian13
+      - fedora45
+      - macos
+      - macos_arm64
+      - windows
+    bazel: [$lines]
+  tasks:
+    run_smoke:
+      name: \"Run smoke module\"
+      platform: \${{ platform }}
+      bazel: \${{ bazel }}
+      test_targets:
+        - \"//...\""
+actual=$(tr -d '\r' < "$presubmit" | grep -vE '^ *(#|$)')
+[ "$actual" = "$expected" ] || fail "the presubmit file is not as expected:
+$(diff <(echo "$expected") <(echo "$actual"))"
+
+# Scenario: our CI runs the distributions of the registry that no runner has
+# Given the Fedora and Debian platforms in the presubmit file
+# When the test looks for each in the workflow of our CI
+# Then a job runs in that container, with its version fixed as the registry does
+for platform in $(echo "$actual" | sed -n 's/^ *- \(fedora.*\|debian.*\)/\1/p'); do
+    grep -qE "^ *(- )?image: $platform(-java[0-9]+)?@sha256:[0-9a-f]{64}" "$ci" || fail "no job of CI runs in a fixed container for $platform"
+done
 
 [ "$failures" = 0 ] || exit 1
 echo "all passed"
