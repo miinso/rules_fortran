@@ -145,6 +145,16 @@ params plain "src plain/p.f90" "dump plain/dump"
 "$scanner" plain/params || fail "plain: scanner failed"
 [ "$(grep '^N ' plain/dump | tr '\n' ' ')" = "N tuned N untuned " ] || fail "plain: needs were $(grep '^N ' plain/dump | tr '\n' ' ')"
 
+# Scenario: a source that is not preprocessed names its module in two branches
+# Given a .f90 source with `module fast` under #ifdef, `module slow` under its #else, and one end module
+# When the scanner runs
+# Then it finds both modules, and no error
+mkdir -p branches
+printf '#ifdef TUNED\nmodule fast\n#else\nmodule slow\n#endif\nend module\n' > branches/b.f90
+params branches "src branches/b.f90"
+"$scanner" branches/params || fail "branches: scanner failed"
+[ "$(cat branches/order)" = "$(printf '%s\n' "src branches/b.f90" "module fast" "module slow")" ] || fail "branches: order was $(cat branches/order)"
+
 # Scenario: one header with a module, in the text of two sources
 # Given two sources whose texts hold module shk after a line marker that names shared.h
 # And one text has the markers of gfortran, the other those of flang
@@ -393,19 +403,77 @@ params keyword "src keyword/a.f" "src keyword/b.f90"
 expected=$(printf '%s\n' "src keyword/a.f" "module function" "src keyword/b.f90" "module b")
 [ "$(cat keyword/order)" = "$expected" ] || fail "keyword: order was $(cat keyword/order)"
 
-# Scenario: a module procedure whose name flang glued to the keyword
-# Given two fixed-form texts of flang, each with `module procedureswap` for a line that broke behind `procedure`
-# And a fixed-form source with a module named procedures, and a source that uses it
+# Scenario: a module procedure whose line broke behind the keyword
+# Given two sources where flang wrote `module procedureswap` for `module procedure swap`, one of them in an include file
+# And two submodules and a free-form source where the lines read `module procedures` for `module procedure s`
+# And a source with a real module procedures, which another one uses
 # When the scanner runs
-# Then it takes swap for no module that the two define twice, and it finds procedures
+# Then it finds no module in the broken lines, as a module holds no other one
+# And the use finds the real module
 mkdir -p joined
-for m in a b; do printf "      module $m\n      interface g\n      module procedureswap\n\n      end interface\n      end\n" > "joined/$m.F"; done
+printf '      module a\n      interface g\n      module subroutine t()\n      end subroutine\n      module procedureswap\n\n      end interface\n      end\n' > joined/a.F
+printf '      module b\n      interface g\n      include "joined/b.inc"\n      end interface\n      end module b\n' > joined/b.F
+printf '      module procedureswap\n' > joined/b.inc
+printf '      submodule (a) c\n      contains\n      module procedures\n\n      end procedure\n      end submodule\n' > joined/c.F
+printf '      submodule (a:c) d\n      contains\n      module procedures\n\n      end procedure\n      end submodule\n' > joined/d.F
+printf 'module e\n  interface g\n    module &\n      &procedure&\n      &s\n  end interface\nend module\n' > joined/e.f90
 printf '      module procedures\n      end\n' > joined/p.f
 printf 'module u\n  use procedures\nend module\n' > joined/u.f90
-params joined "src joined/a.F" "text joined/a.F" "src joined/b.F" "text joined/b.F" "src joined/u.f90" "src joined/p.f"
+params joined "file joined/b.inc" "src joined/a.F" "text joined/a.F" "src joined/b.F" "text joined/b.F" "src joined/c.F" "text joined/c.F" \
+  "src joined/d.F" "text joined/d.F" "src joined/e.f90" "src joined/u.f90" "src joined/p.f"
 "$scanner" joined/params || fail "joined: scanner failed"
-[ "$(sources joined/order)" = "$(printf '%s\n' joined/a.F joined/b.F joined/p.f joined/u.f90)" ] || fail "joined: order was $(cat joined/order)"
-grep -qx 'after 2' joined/order || fail "joined: u.f90 does not come after p.f: $(cat joined/order)"
+expected=$(printf '%s\n' "src joined/a.F" "module a" "src joined/b.F" "module b" "src joined/c.F" "after 0" "submodule a:c" \
+  "src joined/d.F" "after 0" "after 2" "submodule a:d" "src joined/e.f90" "module e" \
+  "src joined/p.f" "module procedures" "src joined/u.f90" "after 5" "module u")
+[ "$(cat joined/order)" = "$expected" ] || fail "joined: order was $(cat joined/order)"
+
+# Scenario: a module whose name starts with a keyword of a procedure
+# Given one include file with a module functions, in a fixed-form source and in a free-form one
+# When the scanner runs
+# Then it succeeds, as one file is one definition
+mkdir -p named
+printf '      module functions\n      end module\n' > named/functions.inc
+printf "      include 'functions.inc'\n" > named/a.f
+printf "include 'functions.inc'\n" > named/b.f90
+params named "file named/functions.inc" "src named/a.f" "src named/b.f90"
+"$scanner" named/params || fail "named: scanner failed"
+
+# Scenario: a line that breaks behind `module`, before a name that starts with a keyword of a procedure
+# Given a source that ends its module in a file the target does not declare
+# And a fixed-form and a free-form source with such a line, each at the start of a module
+# And one with such a line inside a module, for a module procedure
+# When the scanner runs
+# Then it finds the module of the first three, and none in the last line
+printf 'module h\ninclude "undeclared.inc"\n' > named/h.f90
+printf '      module\n     &functions\n      end\n' > named/e.f
+printf 'module &\n  subroutines\nend module\n' > named/f.f90
+printf '      module g\n      interface s\n      module\n     &procedure\n     &s1\n      end interface\n      end\n' > named/g.f
+params named "src named/h.f90" "src named/e.f" "src named/f.f90" "src named/g.f"
+"$scanner" named/params || fail "named: scanner failed"
+expected=$(printf '%s\n' "src named/h.f90" "module h" "src named/e.f" "module functions" "src named/f.f90" "module subroutines" \
+  "src named/g.f" "module g")
+[ "$(cat named/order)" = "$expected" ] || fail "named: order was $(cat named/order)"
+
+# Scenario: such modules behind other ones of the same file
+# Given a file whose modules and submodule end in `end`, `end module`, `endmodule` and `End Submodule d2`
+# When the scanner runs
+# Then it finds each of them
+printf '      module functions\n      end\n      module procedures\n      end module procedures\n      module subroutines\n      endmodule\n' > named/c.f
+printf 'module d1\nend module\nsubmodule (d1) d2\nEnd Submodule d2\nmodule pure_math\nend module\n' > named/d.f90
+params named "src named/c.f" "src named/d.f90"
+"$scanner" named/params || fail "named: scanner failed"
+expected=$(printf '%s\n' "src named/c.f" "module functions" "module procedures" "module subroutines" \
+  "src named/d.f90" "module d1" "submodule d1:d2" "module pure_math")
+[ "$(cat named/order)" = "$expected" ] || fail "named: order was $(cat named/order)"
+
+# Scenario: two fixed-form sources that define one such module
+# Given two fixed-form sources that each define module functions
+# When the scanner runs
+# Then it fails, and names the module and both sources
+printf '      module functions\n      end\n' > named/i.f
+params named "src named/c.f" "src named/i.f"
+out=$("$scanner" named/params 2>&1) && fail "named: scanner succeeded"
+[ "$out" = "module_order: module 'functions' is defined by both named/c.f and named/i.f" ] || fail "named: message was: $out"
 
 # Scenario: a double colon that flang wrote with a blank inside
 # Given a fixed-form text with `use : : base` and `use, non_intrinsic : : other`, for lines that broke between the colons

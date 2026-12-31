@@ -591,6 +591,22 @@ static int is_procedure_word(const char* name, size_t n) {
     return 0;
 }
 
+/* in a module or submodule of the source at hand. a plain `end` ends it too, also
+ * one of a procedure inside: only the line of a module procedure asks for this */
+static int in_module = 0;
+
+/* `end`, `end module x`, `end submodule x` */
+static int is_module_end(const char* s, size_t n) {
+    char word[9];
+    size_t k;
+    if (n < 3 || !in_set(s[0], "eE") || !in_set(s[1], "nN") || !in_set(s[2], "dD")) return 0;
+    n = after(s, n, 3, &s);
+    if (n > sizeof word) n = sizeof word;
+    for (k = 0; k < n; k++) word[k] = s[k];
+    lower(word, n);
+    return n == 0 || starts_with(word, n, "module") || starts_with(word, n, "submodule");
+}
+
 static void add_provide(size_t owner, const str* name, const str* origin) {
     push(&provide_name, name->s, name->n);
     push(&provide_origin, origin->s, origin->n);
@@ -630,6 +646,7 @@ static void statement(size_t owner, const str* path, const str* text, size_t beg
         first += n;
         while (text->s[first] == ' ') first++;
     }
+    if (in_module && is_module_end(text->s + first, last - first)) in_module = 0;
     /* module, submodule, use, include: nothing else needs a copy (a data
      * statement can run over thousands of lines) */
     if (!in_set(text->s[first], "msuiMSUI")) return;
@@ -639,17 +656,16 @@ static void statement(size_t owner, const str* path, const str* text, size_t beg
 
     if (starts_with(low.s, low.n, "module") && low.n > 6) {
         /* `module x` and nothing after it. `module procedure x`, `module function f()`
-         * and friends have more words and are not module statements. the name can be
-         * glued to the keyword: fixed form ignores blanks, and flang reads free-form
-         * `module&` + `&x` as `module x`. glued, it can also be the next keyword */
+         * and friends have more words and are not module statements. a line break can
+         * glue two words: fixed form ignores blanks, and flang reads free-form
+         * `module&` + `&x` as `module x`. so `module procedurex` can be a module or a
+         * module procedure. a module holds no other one, so inside one it is a procedure */
         rn = after(low.s, low.n, 6, &rest);
         n = name_length(rest, rn);
-        if (n != 0 && n == rn && !(low.s[6] != ' ' && is_procedure_word(rest, rn))) {
-            /* flang writes `module procedurex` for a fixed-form line that broke behind
-             * `procedure`. two sources can have that, so it counts as one definition */
-            static const str nowhere = {"", 0, 0};
+        if (n != 0 && n == rn && !(in_module && is_procedure_word(rest, rn))) {
             set(&name, rest, rn);
-            add_provide(owner, &name, fixed && is_procedure_word(rest, rn) ? &nowhere : path);
+            add_provide(owner, &name, path);
+            in_module = 1;
         }
     } else if (starts_with(low.s, low.n, "submodule")) {
         /* submodule (parent) x   or   submodule (parent:ancestor) x */
@@ -668,6 +684,7 @@ static void statement(size_t owner, const str* path, const str* text, size_t beg
                 append(&name, ":", 1);
                 append(&name, sub, n);
                 add_provide(owner, &name, path);
+                in_module = 1;
             } else if (n != 0) {
                 const char* ancestor;
                 size_t parent = len_trim(inside, colon), an = after(inside, in, colon + 1, &ancestor);
@@ -680,6 +697,7 @@ static void statement(size_t owner, const str* path, const str* text, size_t beg
                 append(&name, ":", 1);
                 append(&name, sub, n);
                 add_provide(owner, &name, path);
+                in_module = 1;
             }
         }
     } else if (starts_with(low.s, low.n, "use") && low.n > 3) {
@@ -1174,6 +1192,7 @@ int main(int argc, char** argv) {
         first_need[i] = need_name.n;
         for (k = 0; k < included.n; k++) free(included.v[k].s);
         included.n = 0;
+        in_module = 0;
         /* the compiler has joined the backslash lines of a text already */
         scan_file(i, &srcs.v[i], is_fixed_form(&srcs.v[i]),
                   texts.v[i].n == 0 && (cpp_everywhere || is_preprocessed(&srcs.v[i])), 0);

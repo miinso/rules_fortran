@@ -155,12 +155,15 @@ static void read_order(const char* path, const char* module_dir) {
  * each other */
 static void order_writers(void) {
     enum { NEITHER, READS, WRITES };
-    char* does = (char*)grow(NULL, n_sources);
-    size_t i, k, n_writers;
+    char **shared = NULL, *waits = (char*)grow(NULL, n_sources);
+    size_t n_shared = 0, i, k, e, n_writers;
+    /* what each source does with each file that two of them write */
     for (i = 0; i < n_modules; i++) {
+        char* does;
         for (k = 0; k < i && strcmp(modules[k].name, modules[i].name) != 0; k++) {
         }
         if (k < i) continue; /* it had its turn */
+        does = (char*)grow(NULL, n_sources);
         memset(does, NEITHER, n_sources);
         n_writers = 0;
         for (k = i; k < n_modules; k++)
@@ -168,17 +171,27 @@ static void order_writers(void) {
                 does[modules[k].owner] = WRITES;
                 n_writers++;
             }
-        if (n_writers < 2) continue;
-        for (k = 0; k < n_sources; k++) {
-            source* s = &sources[k];
-            size_t e;
-            for (e = 0; e < s->n_after && does[k] == NEITHER; e++)
-                if (does[s->after[e]] == WRITES) does[k] = READS;
-            for (e = 0; e < k && does[k] != NEITHER; e++)
-                if (does[e] == WRITES || (does[e] == READS && does[k] == WRITES)) add(&s->behind, &s->n_behind, e);
+        if (n_writers < 2) {
+            free(does);
+            continue;
         }
+        for (k = 0; k < n_sources; k++)
+            for (e = 0; e < sources[k].n_after && does[k] == NEITHER; e++)
+                if (does[sources[k].after[e]] == WRITES) does[k] = READS;
+        shared = (char**)grow(shared, (n_shared + 1) * sizeof(char*));
+        shared[n_shared++] = does;
     }
-    free(does);
+    for (k = 0; k < n_sources; k++) {
+        memset(waits, 0, n_sources);
+        for (i = 0; i < n_shared; i++)
+            for (e = 0; e < k && shared[i][k] != NEITHER; e++)
+                if (shared[i][e] == WRITES || (shared[i][e] == READS && shared[i][k] == WRITES)) waits[e] = 1;
+        for (e = 0; e < k; e++)
+            if (waits[e]) add(&sources[k].behind, &sources[k].n_behind, e);
+    }
+    for (i = 0; i < n_shared; i++) free(shared[i]);
+    free(shared);
+    free(waits);
 }
 
 /* marks the sources of the modules that another dir has too */
@@ -190,8 +203,12 @@ static void mark_early(const char* dirs_file) {
         if (end == NULL) die("the last line is cut off in ", dirs_file);
         *end = 0;
         for (k = 0; k < n_modules; k++) {
-            char *name = join("/", modules[k].name, ".mod"), *path = join(dir, name, "");
-            FILE* f = fopen(path, "rb");
+            char *name, *path;
+            FILE* f;
+            if (strchr(modules[k].name, ':') != NULL) continue; /* a submodule: a program has one of a name */
+            name = join("/", modules[k].name, ".mod");
+            path = join(dir, name, "");
+            f = fopen(path, "rb");
             free(name);
             free(path);
             if (f == NULL) continue;
