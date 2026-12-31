@@ -144,7 +144,7 @@ def _test_toolchain_compile_settings_reach_compiler(name):
 # And a library with two .f90 sources and a define
 # When Bazel analyzes the library under that toolchain
 # Then each source has a preprocess action for the module order
-# And each compile line has the define
+# And the compile lines and the module pass have the define
 def _test_toolchain_cpp_flag_preprocesses_every_source(name):
     util.helper_target(
         fortran_library,
@@ -166,6 +166,7 @@ def _test_toolchain_cpp_flag_preprocesses_every_source_impl(env, target):
             [a for a in actions if a.mnemonic == mnemonic and "-DFROM_TARGET" in a.argv],
             expr = mnemonic + " actions with the define",
         ).has_size(2)
+    env.expect.that_target(target).action_named("FortranModules").argv().contains("-DFROM_TARGET")
 
 # Scenario: a target turns the toolchain's preprocessor flag off
 # Given a toolchain with -cpp in compiler_flags
