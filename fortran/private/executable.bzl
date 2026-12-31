@@ -1,7 +1,11 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Shared implementation of the executable rules (fortran_binary, fortran_test)."""
 
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
 load(":compile.bzl", "COMPILE_ATTRS", "compile_sources")
+load(":param_file.bzl", "add_param_file_args", "param_file_path", "use_param_file")
 
 def fortran_executable_impl(ctx, mnemonic, kind):
     """Compiles srcs and links them with deps into an executable.
@@ -120,13 +124,14 @@ def fortran_executable_impl(ctx, mnemonic, kind):
     args = ctx.actions.args()
 
     # Add all object files first (both Fortran and C/C++)
-    for obj in all_objects:
-        args.add(obj)
+    args.add_all(all_objects, map_each = param_file_path)
 
     if solib_links:
         solibs_dir = ctx.label.name + "_solibs"
-        args.add("-L" + executable.dirname + "/" + solibs_dir)
-        args.add("-Wl,-rpath," + ("@loader_path/" if is_macos else "$ORIGIN/") + solibs_dir)
+        add_param_file_args(args, [
+            "-L" + executable.dirname + "/" + solibs_dir,
+            "-Wl,-rpath," + ("@loader_path/" if is_macos else "$ORIGIN/") + solibs_dir,
+        ])
 
     # Add libraries in topological order with deduplication
     # rules_cc did use a set to dedup libraries
@@ -138,34 +143,30 @@ def fortran_executable_impl(ctx, mnemonic, kind):
         if lib in solib_links:
             if is_macos:
                 # ld64 records the library's install name, not this path
-                args.add(solib_links[lib])
+                args.add_all([solib_links[lib]], map_each = param_file_path)
             else:
                 # by name, so the binary records the bare file name (or soname)
                 # for the rpath lookup, not a build-tree path
-                args.add(lib.basename, format = "-l:%s")
+                add_param_file_args(args, ["-l:" + lib.basename])
         elif lib not in whole_archives:
-            args.add(lib)
+            args.add_all([lib], map_each = param_file_path)
         elif is_windows:
-            args.add(lib, format = "-Wl,/WHOLEARCHIVE:%s")
+            args.add_all([lib], map_each = param_file_path, format_each = "-Wl,/WHOLEARCHIVE:%s")
         elif is_macos:
-            args.add(lib, format = "-Wl,-force_load,%s")
+            args.add_all([lib], map_each = param_file_path, format_each = "-Wl,-force_load,%s")
         else:
             args.add("-Wl,--whole-archive")
-            args.add(lib)
+            args.add_all([lib], map_each = param_file_path)
             args.add("-Wl,--no-whole-archive")
 
-    args.add("-o", executable.path)
-    args.add_all(toolchain.linker_flags)
+    add_param_file_args(args, ["-o", executable.path])
+    add_param_file_args(args, toolchain.linker_flags)
 
     # Add link flags from dependencies
     # say we trust `cc_common.merge_cc_infos` to do its job
-    args.add_all(link_flags)
-    args.add_all(ctx.attr.linkopts)
-
-    # Use param file to avoid (possible) "Argument list too long" errors
-    # shell format: flang reads it gnu-style everywhere, and paths may hold blanks
-    args.use_param_file("@%s", use_always = True)
-    args.set_param_file_format("shell")
+    add_param_file_args(args, link_flags)
+    add_param_file_args(args, ctx.attr.linkopts)
+    use_param_file(args)
 
     ctx.actions.run(
         executable = toolchain.linker,
@@ -231,6 +232,6 @@ EXECUTABLE_ATTRS = COMPILE_ATTRS | {
               "Values may use `$(location)` of targets in `data`.",
     ),
     "linkopts": attr.string_list(
-        doc = "Additional linker options.",
+        doc = "Additional linker options. One entry is one argument: it is not split at blanks, and its quotes and backslashes stay.",
     ),
 }

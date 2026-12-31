@@ -1,3 +1,6 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Private implementation for rules_fortran."""
 
 load("@bazel_skylib//:bzl_library.bzl", "bzl_library")
@@ -15,6 +18,11 @@ bzl_library(
 )
 
 bzl_library(
+    name = "param_file",
+    srcs = ["param_file.bzl"],
+)
+
+bzl_library(
     name = "providers",
     srcs = ["providers.bzl"],
 )
@@ -23,6 +31,7 @@ bzl_library(
     name = "compile",
     srcs = ["compile.bzl"],
     deps = [
+        ":param_file",
         ":providers",
         "@rules_cc//cc:find_cc_toolchain_bzl",  # for stardoc
         "@rules_cc//cc/common:cc_info",  # for stardoc
@@ -41,6 +50,7 @@ bzl_library(
     ],
     deps = [
         ":compile",
+        ":param_file",
         ":providers",
         "@rules_cc//cc:find_cc_toolchain_bzl",  # for stardoc
         "@rules_cc//cc/common:cc_common",  # for stardoc

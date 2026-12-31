@@ -1,0 +1,8 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
+"""Unit tests for arguments in a param file."""
+
+load(":param_file_test.bzl", "param_file_test_suite")
+
+param_file_test_suite(name = "param_file_test")

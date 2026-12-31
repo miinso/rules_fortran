@@ -1,3 +1,6 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Unit tests for fortran_toolchain options, using toolchains whose tools are never run."""
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test", "test_suite")
@@ -24,14 +27,14 @@ def _fixtures():
         name = _CUSTOM_TOOLCHAIN + "_impl",
         archiver = "fake_tool.sh",
         compiler = "fake_tool.sh",
-        compiler_flags = ["-custom-compile"],
+        compiler_flags = ["-custom-compile", "-I/tool dir"],
         dbg_compiler_flags = ["-custom-dbg"],
         linker = "fake_tool.sh",
-        linker_flags = ["-custom-link"],
+        linker_flags = ["-custom-link", "-L/tool dir"],
         module_flag_format = "-module={}",
         opt_compiler_flags = ["-custom-opt"],
         preprocessor_flag = "-fpp",
-        preprocessor_flags = ["-DFROM_TOOLCHAIN"],
+        preprocessor_flags = ["-DFROM_TOOLCHAIN", "-DTOOL=two words"],
     )
     util.helper_target(
         native.toolchain,
@@ -57,6 +60,12 @@ def _compile_line_uses_toolchain_settings(env, target):
 def _link_line_has_toolchain_flag(env, target):
     env.expect.that_target(target).action_named("FortranLink").argv().contains("-custom-link")
 
+def _toolchain_flags_with_blanks_are_one_argument(env, target):
+    compile_line = env.expect.that_target(target).action_named("FortranCompile").argv()
+    compile_line.contains_at_least(["-I/tool\\ dir", "-DTOOL=two\\ words"])
+    link_line = env.expect.that_target(target).action_named("FortranLink").argv()
+    link_line.contains("-L/tool\\ dir")
+
 def _alias_exposes_custom_tools(env, target):
     env.expect.that_target(target).default_outputs().contains_predicate(
         matching.file_basename_equals("fake_tool.sh"),
@@ -67,6 +76,10 @@ def _compile_line_has_mode_flags(env, target):
     compile_line.contains_at_least(env.ctx.attr.present)
     for flag in env.ctx.attr.absent:
         compile_line.not_contains(flag)
+
+def _target_flag_comes_last(env, target):
+    compile_line = env.expect.that_target(target).action_named("FortranCompile").argv()
+    compile_line.contains_at_least(["-custom-opt", "-custom-compile", "-O0"]).in_order()
 
 def _mode_flags_test(name, mode, present, absent, toolchain_settings = None):
     """analyzes the shared library in a compilation mode and checks its compile line.
@@ -135,6 +148,23 @@ def _test_toolchain_link_flags_reach_linker(name):
         config_settings = _WITH_CUSTOM_TOOLCHAIN,
     )
 
+# Scenario: a toolchain flag with a blank is one argument
+# Given a toolchain with a blank in one compiler, preprocessor and linker flag each
+# When Bazel analyzes a binary with a preprocessed source under that toolchain
+# Then the param files of the compile and the link have a backslash before each blank
+def _test_toolchain_flag_with_blank_is_one_argument(name):
+    util.helper_target(
+        fortran_binary,
+        name = name + "_bin",
+        srcs = ["preprocessed.F90"],
+    )
+    analysis_test(
+        name = name,
+        impl = _toolchain_flags_with_blanks_are_one_argument,
+        target = name + "_bin",
+        config_settings = _WITH_CUSTOM_TOOLCHAIN,
+    )
+
 # Scenario: the toolchain alias follows toolchain resolution
 # Given a fortran_toolchain_alias
 # When the build selects a custom toolchain
@@ -173,6 +203,25 @@ def _test_dbg_adds_debug_flag(name):
 # And the compile line has no -g
 def _test_opt_adds_optimization_flag(name):
     _mode_flags_test(name, "opt", present = ["-O2"], absent = ["-g"])
+
+# Scenario: a target has the last word on its flags
+# Given a toolchain with opt_compiler_flags and compiler_flags
+# And a library with -O0 in its copts
+# When Bazel analyzes the library in opt mode under that toolchain
+# Then the compile line has the opt flags, then the compiler flags, and -O0 after both
+def _test_copts_come_after_mode_flags(name):
+    util.helper_target(
+        fortran_library,
+        name = name + "_lib",
+        srcs = ["dep.f90"],
+        copts = ["-O0"],
+    )
+    analysis_test(
+        name = name,
+        impl = _target_flag_comes_last,
+        target = name + "_lib",
+        config_settings = {"//command_line_option:compilation_mode": "opt"} | _WITH_CUSTOM_TOOLCHAIN,
+    )
 
 # Scenario: a toolchain sets its own opt flags
 # Given a toolchain with opt_compiler_flags and dbg_compiler_flags
@@ -214,10 +263,12 @@ def toolchain_options_test_suite(name):
         tests = [
             _test_toolchain_compile_settings_reach_compiler,
             _test_toolchain_link_flags_reach_linker,
+            _test_toolchain_flag_with_blank_is_one_argument,
             _test_toolchain_alias_follows_resolution,
             _test_fastbuild_adds_no_mode_flags,
             _test_dbg_adds_debug_flag,
             _test_opt_adds_optimization_flag,
+            _test_copts_come_after_mode_flags,
             _test_toolchain_opt_flags_replace_default,
             _test_toolchain_dbg_flags_replace_default,
         ],
