@@ -64,19 +64,32 @@ http_archive(
 )
 
 # Netlib LAPACK (for LAPACK examples)
-http_archive(
-    name = "lapack",
-    build_file = "//lapack:lapack.BUILD",
+LAPACK_PATCHES = [
     # fixes that upstream made after 3.12.1. discard with the next release (Reference-LAPACK/lapack):
     # pull 1131: cgeqp3rk and zgeqp3rk may find rank 0 in a full-rank matrix
     # pull 1187, 1346: a matrix and a limit that are too strict (dgd, csep, cse2)
-    # pull 1297, 1401: bit-equal eigenvalues, which arm64 does not give (cgd, zgd, ced, zed)
-    # the second patch is ours: with 1297 a wrong eigenvalue passes the test, with 1401 a nan does
+    "//lapack:upstream-fixes.patch",
+    # ours: 3.12.1 asks for bit-equal eigenvalues, which arm64 does not give (cgd, zgd, ced, zed).
+    # upstream has 1297 and 1401 for that, and they let a wrong one or a nan pass
+    "//lapack:eigenvalue-checks.patch",
+]
+
+http_archive(
+    name = "lapack",
+    build_file = "//lapack:lapack.BUILD",
     patch_args = ["-p1"],
-    patches = [
-        "//lapack:upstream-fixes.patch",
-        "//lapack:eigenvalue-checks.patch",
-    ],
+    patches = LAPACK_PATCHES,
+    sha256 = "2ca6407a001a474d4d4d35f3a61550156050c48016d949f0da0529c0aa052422",
+    strip_prefix = "lapack-3.12.1",
+    url = "https://github.com/Reference-LAPACK/lapack/archive/refs/tags/v3.12.1.tar.gz",
+)
+
+# the same with two faults, to see that the tests find them (wrong_eigenvalue_test, nan_eigenvalue_test)
+http_archive(
+    name = "lapack_broken",
+    build_file = "//lapack:lapack.BUILD",
+    patch_args = ["-p1"],
+    patches = LAPACK_PATCHES + ["//lapack:broken-eigenvalues.patch"],
     sha256 = "2ca6407a001a474d4d4d35f3a61550156050c48016d949f0da0529c0aa052422",
     strip_prefix = "lapack-3.12.1",
     url = "https://github.com/Reference-LAPACK/lapack/archive/refs/tags/v3.12.1.tar.gz",

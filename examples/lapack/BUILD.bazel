@@ -46,6 +46,42 @@ fortran_test(
     ],
 )
 
+# the check of eigenvalue-checks.patch
+fortran_test(
+    name = "evdif_test",
+    srcs = ["evdif_test.f90"],
+    deps = ["@lapack//:evdif"],
+)
+
+# the eigenvalue tests against a lapack with a fault
+[
+    py_test(
+        name = name,
+        size = "large",
+        srcs = ["broken_test.py"],
+        args = [
+            "$(location run.py)",
+            "$(location @lapack_broken//:xeigtsts)",
+            "$(location @lapack_broken//:TESTING/%s.in)" % source,
+            tests,
+        ],
+        data = [
+            "run.py",
+            "@lapack_broken//:TESTING/%s.in" % source,
+            "@lapack_broken//:xeigtsts",
+        ],
+        main = "broken_test.py",
+        tags = [
+            "eig",
+            "lapack",
+        ],
+    )
+    for name, source, tests in [
+        ("wrong_eigenvalue_test", "sgd", "'SGV drivers'"),
+        ("nan_eigenvalue_test", "sed", "SEV"),
+    ]
+]
+
 # the runner itself, with a program that fails in each way
 py_test(
     name = "run_test",

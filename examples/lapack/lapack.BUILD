@@ -3546,6 +3546,22 @@ fortran_library(
     visibility = ["//visibility:public"],
 )
 
+# compares two runs of the eigenvalues, from eigenvalue-checks.patch
+fortran_library(
+    name = "evdif",
+    srcs = [
+        "TESTING/EIG/cevdif.f",
+        "TESTING/EIG/devdif.f",
+        "TESTING/EIG/sevdif.f",
+        "TESTING/EIG/zevdif.f",
+    ],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":double",
+        ":single",
+    ],
+)
+
 # EIG test binaries
 fortran_binary(
     name = "xeigtsts",
@@ -3554,6 +3570,7 @@ fortran_binary(
     visibility = ["//visibility:public"],
     deps = [
         ":eig_aux",
+        ":evdif",
         ":single",
         ":tmg_single",
         "@blas//:single",
@@ -3567,6 +3584,7 @@ fortran_binary(
     visibility = ["//visibility:public"],
     deps = [
         ":eig_aux",
+        ":evdif",
         ":double",
         ":tmg_double",
         "@blas//:double",
@@ -3580,6 +3598,7 @@ fortran_binary(
     visibility = ["//visibility:public"],
     deps = [
         ":eig_aux",
+        ":evdif",
         ":complex",
         ":single",  # Complex calls single precision routines
         ":tmg_complex",
@@ -3594,6 +3613,7 @@ fortran_binary(
     visibility = ["//visibility:public"],
     deps = [
         ":eig_aux",
+        ":evdif",
         ":complex16",
         ":double",  # Complex16 calls double precision routines
         ":tmg_complex16",
