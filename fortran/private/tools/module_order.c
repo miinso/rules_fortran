@@ -578,11 +578,15 @@ static int line_marker(const str* line, str* file) {
     return 1;
 }
 
+/* a keyword of a procedure with something behind it. `module` + `function` alone
+ * is a module of that name */
 static int is_procedure_word(const char* name, size_t n) {
-    return starts_with(name, n, "procedure") || starts_with(name, n, "subroutine") ||
-           starts_with(name, n, "function") || starts_with(name, n, "pure") || starts_with(name, n, "impure") ||
-           starts_with(name, n, "elemental") || starts_with(name, n, "recursive") ||
-           starts_with(name, n, "non_recursive") || starts_with(name, n, "simple");
+    static const char* const words[] = {"procedure", "subroutine", "function", "pure", "impure",
+                                        "elemental", "recursive", "non_recursive", "simple"};
+    size_t k;
+    for (k = 0; k < sizeof words / sizeof *words; k++)
+        if (starts_with(name, n, words[k]) && n > strlen(words[k])) return 1;
+    return 0;
 }
 
 static void add_provide(size_t owner, const str* name, const str* origin) {
@@ -594,6 +598,19 @@ static void add_provide(size_t owner, const str* name, const str* origin) {
 static void add_need(size_t owner, const char* name, size_t n) {
     push(&need_name, name, n);
     push_size(&need_owner, owner);
+}
+
+/* finds `::`, and sets where it ends. fixed form allows a blank inside, and flang
+ * writes one for a line that broke there */
+static size_t find_colons(const char* s, size_t n, size_t* end) {
+    size_t k, j;
+    for (k = 0; k < n; k++) {
+        if (s[k] != ':') continue;
+        for (j = k + 1; j < n && s[j] == ' '; j++) {}
+        *end = j + 1;
+        if (j < n && s[j] == ':') return k;
+    }
+    return NPOS;
 }
 
 /* one statement: text[begin, end) */
@@ -626,8 +643,11 @@ static void statement(size_t owner, const str* path, const str* text, size_t beg
         rn = after(low.s, low.n, 6, &rest);
         n = name_length(rest, rn);
         if (n != 0 && n == rn && !(low.s[6] != ' ' && is_procedure_word(rest, rn))) {
+            /* flang writes `module procedurex` for a fixed-form line that broke behind
+             * `procedure`. two sources can have that, so it counts as one definition */
+            static const str nowhere = {"", 0, 0};
             set(&name, rest, rn);
-            add_provide(owner, &name, path);
+            add_provide(owner, &name, fixed && is_procedure_word(rest, rn) ? &nowhere : path);
         }
     } else if (starts_with(low.s, low.n, "submodule")) {
         /* submodule (parent) x   or   submodule (parent:ancestor) x */
@@ -663,20 +683,21 @@ static void statement(size_t owner, const str* path, const str* text, size_t beg
     } else if (starts_with(low.s, low.n, "use") && low.n > 3) {
         /* use x   use :: x   use, non_intrinsic :: x   (intrinsic ones are the compiler's) */
         int separated = in_set(low.s[3], " ,:"), ok = 1;
+        size_t colons, colons_end;
         if (!separated && !in_set(low.s[3], "abcdefghijklmnopqrstuvwxyz_")) ok = 0;
         rn = after(low.s, low.n, 3, &rest);
+        colons = find_colons(rest, rn, &colons_end);
         if (ok && rn > 0 && rest[0] == ',') {
-            size_t colons = find_text(rest, rn, "::");
             if (colons == NPOS) {
                 ok = 0;
             } else {
                 if (find_text(rest, colons + 1, "intrinsic") != NPOS &&
                     find_text(rest, colons + 1, "non_intrinsic") == NPOS)
                     ok = 0;
-                rn = after(rest, rn, colons + 2, &rest);
+                rn = after(rest, rn, colons_end, &rest);
             }
-        } else if (ok && starts_with(rest, rn, "::")) {
-            rn = after(rest, rn, 2, &rest);
+        } else if (ok && colons == 0) {
+            rn = after(rest, rn, colons_end, &rest);
         } else if (ok && rn > 0 && rest[0] == ':') {
             ok = 0; /* a construct named use */
         }
@@ -946,17 +967,41 @@ static void scan_file(size_t owner, const str* path, int fixed_form, int preproc
 
 /* ---- ordering ---- */
 
+/* source -> its place in an order without a cycle, NPOS if it is in none.
+ * NULL until the first source of each name leads to a cycle */
+static size_t* places = NULL;
+
 /* the source that provides a name: the asking source itself if it does
- * (several sources can include one module file), else the first one; NPOS if none */
+ * (several sources can include one module file), else the first one that does
+ * not have to wait for the asking one; NPOS if none */
 static size_t provider(const str* name, size_t asking) {
-    size_t pos = find_first(&provide_name, provides_sorted, name->s, name->n), k;
+    size_t pos = find_first(&provide_name, provides_sorted, name->s, name->n), k, found = NPOS;
     if (pos == NPOS) return NPOS;
     for (k = pos; k < provide_name.n; k++) {
-        size_t p = provides_sorted[k];
+        size_t p = provides_sorted[k], owner = provide_owner.v[p];
         if (compare(&provide_name.v[p], name->s, name->n) != 0) break;
-        if (provide_owner.v[p] == asking) return asking;
+        if (owner == asking) return asking;
+        if (found == NPOS && places != NULL && places[owner] < places[asking]) found = owner;
     }
-    return provide_owner.v[provides_sorted[pos]];
+    return found != NPOS ? found : provide_owner.v[provides_sorted[pos]];
+}
+
+/* gives a place to each source that has a source with a place for every name it needs */
+static void find_places(void) {
+    size_t n = 0, before, s, k;
+    places = (size_t*)grow(NULL, srcs.n * sizeof(size_t));
+    for (s = 0; s < srcs.n; s++) places[s] = NPOS;
+    do {
+        before = n;
+        for (s = 0; s < srcs.n; s++) {
+            if (places[s] != NPOS) continue;
+            for (k = first_need[s]; k < end_need[s]; k++) {
+                size_t d = provider(&need_name.v[k], s);
+                if (d != NPOS && d != s && places[d] == NPOS) break;
+            }
+            if (k == end_need[s]) places[s] = n++;
+        }
+    } while (n != before);
 }
 
 static void where(str* text, size_t p) {
@@ -1015,6 +1060,15 @@ static void order_sources(void) {
                 size_t k = next[top - 1]++;
                 size_t dependency = provider(&need_name.v[k], node);
                 if (dependency == NPOS || dependency == node || state[dependency] == 2) continue;
+                if (state[dependency] == 1 && places == NULL) {
+                    /* another source may have the same module. start over with that one */
+                    find_places();
+                    memset(state, 0, n);
+                    sorted.n = 0;
+                    top = 0;
+                    root = NPOS; /* 0 after the ++ */
+                    continue;
+                }
                 if (state[dependency] == 1) {
                     size_t from = 0, s;
                     str chain = copy("modules depend on each other in a cycle: ", 41);

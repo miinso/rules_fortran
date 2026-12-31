@@ -332,6 +332,76 @@ expected=$(printf '%s\n' \
   "src twice/b.f90" "module shk" "submodule shk:impl" "module b")
 [ "$(cat twice/order)" = "$expected" ] || fail "twice: order was $(cat twice/order)"
 
+# Scenario: a source with the module of an include file has to wait for another source with it
+# Given c.f90 and a.f90, which both include the file of module shk, and c.f90 comes first in the list
+# And u.f90, which uses shk, and whose module c.f90 uses
+# When the scanner runs
+# Then it finds no cycle: u.f90 comes after a.f90, and c.f90 after u.f90
+mkdir -p choice
+printf 'module shk\nend module\n' > choice/shk.inc
+printf "include 'shk.inc'\nmodule c\n  use u\nend module\n" > choice/c.f90
+printf 'module u\n  use shk\nend module\n' > choice/u.f90
+printf "include 'shk.inc'\nmodule a\nend module\n" > choice/a.f90
+params choice "file choice/shk.inc" "src choice/c.f90" "src choice/u.f90" "src choice/a.f90"
+"$scanner" choice/params || fail "choice: scanner failed"
+expected=$(printf '%s\n' \
+  "src choice/a.f90" "module shk" "module a" \
+  "src choice/u.f90" "after 0" "module u" \
+  "src choice/c.f90" "after 1" "module shk" "module c")
+[ "$(cat choice/order)" = "$expected" ] || fail "choice: order was $(cat choice/order)"
+
+# Scenario: a cycle through the module of an include file
+# Given the sources above, and a.f90 also uses the module of u.f90
+# When the scanner runs
+# Then it fails and names the cycle, as each source with shk waits for u.f90
+printf "include 'shk.inc'\nmodule a\n  use u\nend module\n" > choice/a.f90
+out=$("$scanner" choice/params 2>&1) && fail "choice: scanner succeeded with a cycle"
+case "$out" in
+  *"cycle: choice/c.f90 -> choice/u.f90 -> choice/c.f90"*) ;;
+  *) fail "choice: message was: $out" ;;
+esac
+
+# Scenario: a module whose name is a keyword of a procedure
+# Given a fixed-form source that breaks the line between `module` and the name `function`
+# And a free-form source that does so between `module` and `procedure x`, which is no module
+# When the scanner runs
+# Then it reads the module function alone
+mkdir -p keyword
+printf '      module\n     &function\n      end\n' > keyword/a.f
+printf 'module b\ninterface g\nmodule&\n&procedure x\nend interface\nend module\n' > keyword/b.f90
+params keyword "src keyword/a.f" "src keyword/b.f90"
+"$scanner" keyword/params || fail "keyword: scanner failed"
+expected=$(printf '%s\n' "src keyword/a.f" "module function" "src keyword/b.f90" "module b")
+[ "$(cat keyword/order)" = "$expected" ] || fail "keyword: order was $(cat keyword/order)"
+
+# Scenario: a module procedure whose name flang glued to the keyword
+# Given two fixed-form texts of flang, each with `module procedureswap` for a line that broke behind `procedure`
+# And a fixed-form source with a module named procedures, and a source that uses it
+# When the scanner runs
+# Then it takes swap for no module that the two define twice, and it finds procedures
+mkdir -p joined
+for m in a b; do printf "      module $m\n      interface g\n      module procedureswap\n\n      end interface\n      end\n" > "joined/$m.F"; done
+printf '      module procedures\n      end\n' > joined/p.f
+printf 'module u\n  use procedures\nend module\n' > joined/u.f90
+params joined "src joined/a.F" "text joined/a.F" "src joined/b.F" "text joined/b.F" "src joined/u.f90" "src joined/p.f"
+"$scanner" joined/params || fail "joined: scanner failed"
+[ "$(sources joined/order)" = "$(printf '%s\n' joined/a.F joined/b.F joined/p.f joined/u.f90)" ] || fail "joined: order was $(cat joined/order)"
+grep -qx 'after 2' joined/order || fail "joined: u.f90 does not come after p.f: $(cat joined/order)"
+
+# Scenario: a double colon that flang wrote with a blank inside
+# Given a fixed-form text with `use : : base` and `use, non_intrinsic : : other`, for lines that broke between the colons
+# And a source with both modules
+# When the scanner runs
+# Then the first source comes after the second one
+mkdir -p colons
+printf '      module u\n      use : : base\n      use, non_intrinsic : : other\n      end\n' > colons/u.F
+printf 'module base\nend module\n' > colons/b.f90
+printf 'module other\nend module\n' > colons/o.f90
+params colons "src colons/u.F" "text colons/u.F" "src colons/b.f90" "src colons/o.f90"
+"$scanner" colons/params || fail "colons: scanner failed"
+expected=$(printf '%s\n' "src colons/b.f90" "module base" "src colons/o.f90" "module other" "src colons/u.F" "after 0" "after 1" "module u")
+[ "$(cat colons/order)" = "$expected" ] || fail "colons: order was $(cat colons/order)"
+
 # Scenario: paths with a blank, a double quote or a - in front
 # Given sources whose paths hold a blank or a double quote (not on windows), or start with -
 # When the scanner runs
