@@ -89,29 +89,29 @@ def _output_stem(ctx, src):
     # beyond ascii stay: 계산.f90 and 출력.f90 are two files
     return "".join([c if c.isalnum() or c in "_-+./" or c > "~" else "_" for c in stem.elems()])
 
-def _cpp_from_copts(copts):
-    """Whether copts turn the preprocessor on for every source (the last -cpp / -nocpp wins)."""
+def _cpp_for_all(flags):
+    """Whether flags turn the preprocessor on for every source (the last -cpp / -nocpp wins)."""
     on = False
-    for opt in copts:
+    for opt in flags:
         if opt in ("-cpp", "-fpp"):
             on = True
         elif opt in ("-nocpp", "-nofpp"):
             on = False
     return on
 
-def check_defines(srcs, defines, copts = []):
+def check_defines(srcs, defines, flags = []):
     """Fails when defines are set but no source would see them (see #14).
 
     Sources with an uppercase extension are preprocessed, and every source is
-    when copts turn the preprocessor on. A target may mix both kinds; the
+    when flags turn the preprocessor on. A target may mix both kinds; the
     defines then apply to the preprocessed ones.
 
     Args:
         srcs: list of source Files of the target
         defines: the target's defines
-        copts: the target's copts
+        flags: the toolchain's compiler flags, then the target's copts
     """
-    if _cpp_from_copts(copts):
+    if _cpp_for_all(flags):
         return
     if defines and srcs and not [src for src in srcs if _needs_preprocessing(src)]:
         fail(
@@ -202,22 +202,22 @@ def _scan_options(flags):
         options.append("d-lines-as-code")
     if line_length != None:
         options.append("fixed-line-length " + line_length)
-    if _cpp_from_copts(flags):
+    if _cpp_for_all(flags):
         options.append("cpp")
     return options
 
-def _is_preprocessed(src, copts):
-    """Whether the compiler preprocesses src: by its extension, or every source when copts say so."""
-    return _needs_preprocessing(src) or _cpp_from_copts(copts)
+def _is_preprocessed(src, flags):
+    """Whether the compiler preprocesses src: by its extension, or every source when flags say so."""
+    return _needs_preprocessing(src) or _cpp_for_all(flags)
 
-def _add_source_flags(args, toolchain, src, copts, defines):
+def _add_source_flags(args, toolchain, src, flags, defines):
     """Adds the flags that decide how the compiler reads one source.
 
     the compile of a source and the -E run for the scanner both start from
-    these, so both read the source the same way
+    these, so both read the source the same way. flags are the toolchain's
+    compiler flags, then the target's copts
     """
-    args.add_all(toolchain.compiler_flags)
-    args.add_all(copts)
+    args.add_all(flags)
 
     # Free-form or fixed-form
     if _is_free_form(src):
@@ -225,7 +225,7 @@ def _add_source_flags(args, toolchain, src, copts, defines):
     else:
         args.add("-ffixed-form")
 
-    if _is_preprocessed(src, copts):
+    if _is_preprocessed(src, flags):
         # Add preprocessor enable flag (e.g., -cpp or -fpp)
         args.add(toolchain.preprocessor_flag)
 
@@ -238,7 +238,7 @@ def _add_source_flags(args, toolchain, src, copts, defines):
         # a target where that leaves the defines unused
         args.add_all(defines, format_each = "-D%s")
 
-def _preprocess_for_scan(ctx, toolchain, src):
+def _preprocess_for_scan(ctx, toolchain, src, flags):
     """Runs the compiler's own preprocessor on one source, for the scanner to read.
 
     which #if branch is on, and what a macro stands for, only the compiler
@@ -250,6 +250,7 @@ def _preprocess_for_scan(ctx, toolchain, src):
         ctx: Rule context
         toolchain: FortranToolchainInfo provider
         src: a source File that the compiler preprocesses
+        flags: the toolchain's compiler flags, then the target's copts
 
     Returns:
         the File with the -E output
@@ -260,7 +261,10 @@ def _preprocess_for_scan(ctx, toolchain, src):
         src.extension,
     ))
     args = ctx.actions.args()
-    _add_source_flags(args, toolchain, src, ctx.attr.copts, ctx.attr.defines)
+
+    # -P does nothing in a compile, but here it would leave out the line markers
+    # that tell the scanner which file a module came from
+    _add_source_flags(args, toolchain, src, [f for f in flags if f != "-P"], ctx.attr.defines)
     args.add_all(_include_dirs(ctx, ctx.attr.includes), format_each = "-I%s")
     args.add("-E")
     args.add(_source_arg(src))
@@ -283,7 +287,7 @@ def _preprocess_for_scan(ctx, toolchain, src):
     )
     return text
 
-# a form or preprocessing switch in copts would apply to every source of the
+# a form or preprocessing switch in the flags would apply to every source of the
 # one module pass run, while each per-source compile overrides it with the
 # switch for its own extension. dropped, so both steps read a source the same way
 _PER_SOURCE_SWITCHES = ["-ffixed-form", "-ffree-form", "-nocpp", "-nofpp"]
@@ -366,8 +370,8 @@ def _module_pass(ctx, toolchain, srcs, modules_from_deps):
     texts = []
     for src in srcs:
         scan_args.add(src, format = "src %s")
-        if _is_preprocessed(src, ctx.attr.copts):
-            text = _preprocess_for_scan(ctx, toolchain, src)
+        if _is_preprocessed(src, flags):
+            text = _preprocess_for_scan(ctx, toolchain, src, flags)
             scan_args.add(text, format = "text %s")
             texts.append(text)
     scan_args.use_param_file("%s", use_always = True)
@@ -407,12 +411,13 @@ def _module_pass(ctx, toolchain, srcs, modules_from_deps):
     compiler.add(compiler_path if "/" in compiler_path else "./" + compiler_path)
 
     args = ctx.actions.args()
-    args.add_all(toolchain.compiler_flags)
-    args.add_all([opt for opt in ctx.attr.copts if opt not in _PER_SOURCE_SWITCHES])
+    cpp_for_all = _cpp_for_all(flags)
+    dropped = _PER_SOURCE_SWITCHES + ([] if cpp_for_all else ["-cpp", "-fpp"])
+    args.add_all([flag for flag in flags if flag not in dropped])
 
     # no form or preprocessing switches of our own: every run gets the same
     # flags, and the compiler picks both from the source's extension
-    if _cpp_from_copts(ctx.attr.copts) or [src for src in srcs if _needs_preprocessing(src)]:
+    if cpp_for_all or [src for src in srcs if _needs_preprocessing(src)]:
         args.add_all(toolchain.preprocessor_flags)
         args.add_all(ctx.attr.defines, format_each = "-D%s")
     args.add(toolchain.module_flag_format.format(module_dir.path))
@@ -483,7 +488,7 @@ def compile_fortran(ctx, toolchain, src, modules, copts, defines = [], includes 
     args = ctx.actions.args()
 
     # Compiler flags, form and preprocessing
-    _add_source_flags(args, toolchain, src, copts, defines)
+    _add_source_flags(args, toolchain, src, toolchain.compiler_flags + copts, defines)
 
     # Module output directory - where this compilation writes .mod files
     args.add(toolchain.module_flag_format.format(module_output_dir.path))
@@ -550,7 +555,7 @@ def compile_sources(ctx, toolchain):
     dep_modules = [dep[FortranInfo].transitive_modules for dep in ctx.attr.deps if FortranInfo in dep]
     modules_from_deps = depset(transitive = dep_modules)
 
-    check_defines(srcs, ctx.attr.defines, ctx.attr.copts)
+    check_defines(srcs, ctx.attr.defines, toolchain.compiler_flags + ctx.attr.copts)
 
     # with several sources, their modules are built first so the sources can
     # USE each other. a single source has no siblings and skips that

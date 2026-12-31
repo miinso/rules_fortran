@@ -2,7 +2,7 @@
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test", "test_suite")
 load("@rules_testing//lib:truth.bzl", "matching")
-load("@rules_testing//lib:util.bzl", "util")
+load("@rules_testing//lib:util.bzl", "TestingAspectInfo", "util")
 load("//fortran:defs.bzl", "fortran_binary", "fortran_library")
 load("//fortran:toolchain.bzl", "fortran_toolchain", "fortran_toolchain_alias")
 
@@ -17,7 +17,28 @@ _WITH_CUSTOM_TOOLCHAIN = {
     "//command_line_option:extra_toolchains": [_PACKAGE + ":" + _CUSTOM_TOOLCHAIN],
 }
 
+# a toolchain that turns the preprocessor on for every source
+_CPP_TOOLCHAIN = "cpp_toolchain"
+_WITH_CPP_TOOLCHAIN = {
+    "//command_line_option:extra_toolchains": [_PACKAGE + ":" + _CPP_TOOLCHAIN],
+}
+
 def _fixtures():
+    util.helper_target(
+        fortran_toolchain,
+        name = _CPP_TOOLCHAIN + "_impl",
+        archiver = "fake_tool.sh",
+        compiler = "fake_tool.sh",
+        compiler_flags = ["-cpp"],
+        linker = "fake_tool.sh",
+    )
+    util.helper_target(
+        native.toolchain,
+        name = _CPP_TOOLCHAIN,
+        toolchain = _CPP_TOOLCHAIN + "_impl",
+        toolchain_type = "//fortran:toolchain_type",
+    )
+
     # no runtime libraries, and tools that analysis never runs
     util.helper_target(
         fortran_toolchain,
@@ -118,6 +139,61 @@ def _test_toolchain_compile_settings_reach_compiler(name):
         config_settings = _WITH_CUSTOM_TOOLCHAIN,
     )
 
+# Scenario: a toolchain turns the preprocessor on for every source
+# Given a toolchain with -cpp in compiler_flags
+# And a library with two .f90 sources and a define
+# When Bazel analyzes the library under that toolchain
+# Then each source has a preprocess action for the module order
+# And each compile line has the define
+def _test_toolchain_cpp_flag_preprocesses_every_source(name):
+    util.helper_target(
+        fortran_library,
+        name = name + "_lib",
+        srcs = ["dep.f90", "main.f90"],
+        defines = ["FROM_TARGET"],
+    )
+    analysis_test(
+        name = name,
+        impl = _test_toolchain_cpp_flag_preprocesses_every_source_impl,
+        target = name + "_lib",
+        config_settings = _WITH_CPP_TOOLCHAIN,
+    )
+
+def _test_toolchain_cpp_flag_preprocesses_every_source_impl(env, target):
+    actions = target[TestingAspectInfo].actions
+    for mnemonic in ["FortranPreprocess", "FortranCompile"]:
+        env.expect.that_collection(
+            [a for a in actions if a.mnemonic == mnemonic and "-DFROM_TARGET" in a.argv],
+            expr = mnemonic + " actions with the define",
+        ).has_size(2)
+
+# Scenario: a target turns the toolchain's preprocessor flag off
+# Given a toolchain with -cpp in compiler_flags
+# And a library with two .f90 sources and copts = ["-nocpp"]
+# When Bazel analyzes the library under that toolchain
+# Then no source has a preprocess action
+# And the module pass runs the compiler without -cpp, as -nocpp overrides it in each compile
+def _test_nocpp_copt_overrides_toolchain_cpp_flag(name):
+    util.helper_target(
+        fortran_library,
+        name = name + "_lib",
+        srcs = ["dep.f90", "main.f90"],
+        copts = ["-nocpp"],
+    )
+    analysis_test(
+        name = name,
+        impl = _test_nocpp_copt_overrides_toolchain_cpp_flag_impl,
+        target = name + "_lib",
+        config_settings = _WITH_CPP_TOOLCHAIN,
+    )
+
+def _test_nocpp_copt_overrides_toolchain_cpp_flag_impl(env, target):
+    env.expect.that_collection(
+        [a for a in target[TestingAspectInfo].actions if a.mnemonic == "FortranPreprocess"],
+        expr = "preprocess actions",
+    ).has_size(0)
+    env.expect.that_target(target).action_named("FortranModules").argv().not_contains("-cpp")
+
 # Scenario: toolchain link flags reach the linker
 # Given a toolchain with linker_flags
 # When Bazel analyzes a binary under that toolchain
@@ -213,6 +289,8 @@ def toolchain_options_test_suite(name):
         name = name,
         tests = [
             _test_toolchain_compile_settings_reach_compiler,
+            _test_toolchain_cpp_flag_preprocesses_every_source,
+            _test_nocpp_copt_overrides_toolchain_cpp_flag,
             _test_toolchain_link_flags_reach_linker,
             _test_toolchain_alias_follows_resolution,
             _test_fastbuild_adds_no_mode_flags,

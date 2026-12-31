@@ -2,12 +2,13 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # sources that the module scanner (fortran/private/tools/module_order.c)
-# has to read the way the compiler does. every library lists its srcs against
-# their dependency order, so a wrong or missed module or use breaks the build
+# has to read the way the compiler does. each test builds its libraries, and
+# checks which sources the scanner put after which others
 
 load("@bazel_skylib//rules:build_test.bzl", "build_test")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//fortran:defs.bzl", "fortran_library", "fortran_test")
+load(":module_edges_test.bzl", "module_edges_test")
 
 # Scenario: statements continued over more than one line
 # Given use, module and submodule statements split with free-form & and fixed-form column 6
@@ -37,9 +38,30 @@ fortran_library(
     tags = ["manual"],
 )
 
-build_test(
+module_edges_test(
     name = "continued_statements_test",
-    targets = [":continuation"],
+    edges = {
+        "continuation": {
+            "cont/b.f90": [
+                "cont/a.f90",
+                "cont/c.f90",
+            ],
+            "cont/f.f": ["cont/a.f90"],
+            "cont/glued.f": ["cont/a.f90"],
+            "cont/glued.f90": [
+                "cont/a.f90",
+                "cont/glued.f",
+                "cont/split.f",
+            ],
+            "cont/hash_b.f": ["cont/hash_a.f"],
+            "cont/s.f90": ["cont/a.f90"],
+            "cont/split.f90": ["cont/a.f90"],
+            "cont/t.f90": [
+                "cont/a.f90",
+                "cont/s.f90",
+            ],
+        },
+    },
 )
 
 # Scenario: ; and ! inside character strings
@@ -56,9 +78,13 @@ fortran_library(
     tags = ["manual"],
 )
 
-build_test(
+module_edges_test(
     name = "semicolon_and_bang_in_strings_test",
-    targets = [":strings"],
+    edges = {
+        "strings": {
+            "str/a.f90": ["str/b.f90"],
+        },
+    },
 )
 
 # Scenario: an OpenMP conditional line
@@ -75,9 +101,13 @@ fortran_library(
     tags = ["manual"],
 )
 
-build_test(
+module_edges_test(
     name = "omp_sentinel_use_test",
-    targets = [":omp_sentinel"],
+    edges = {
+        "omp_sentinel": {
+            "omp/b.f90": ["omp/a.f90"],
+        },
+    },
 )
 
 # Scenario: fixed-form D lines
@@ -104,12 +134,14 @@ fortran_library(
     tags = ["manual"],
 )
 
-build_test(
+module_edges_test(
     name = "d_lines_test",
-    targets = [
-        ":dlines_code",
-        ":dlines_comment",
-    ],
+    edges = {
+        "dlines_code": {
+            "dl2/y.f": ["dl2/x.f"],
+        },
+        "dlines_comment": {},
+    },
 )
 
 # Scenario: modules and uses inside INCLUDE files
@@ -130,9 +162,14 @@ fortran_library(
     tags = ["manual"],
 )
 
-build_test(
+module_edges_test(
     name = "modules_and_uses_in_include_files_test",
-    targets = [":fortran_include"],
+    edges = {
+        "fortran_include": {
+            "inc/b.f90": ["inc/u.f90"],
+            "inc/u.f90": ["inc/mods.f90"],
+        },
+    },
 )
 
 # Scenario: two sources include the same module file
@@ -150,9 +187,17 @@ fortran_library(
     tags = ["manual"],
 )
 
-build_test(
+module_edges_test(
     name = "one_include_in_two_sources_test",
-    targets = [":shared_include"],
+    edges = {
+        "shared_include": {
+            "shared/b.f90": ["shared/a.f90"],
+            "shared/c.f90": [
+                "shared/a.f90",
+                "shared/b.f90",
+            ],
+        },
+    },
 )
 
 # Scenario: modules inside #include files
@@ -179,12 +224,16 @@ fortran_library(
     tags = ["manual"],
 )
 
-build_test(
+module_edges_test(
     name = "modules_in_cpp_include_files_test",
-    targets = [
-        ":cpp_include",
-        ":fragments",
-    ],
+    edges = {
+        "cpp_include": {
+            "cppinc/a_user.f90": ["cppinc/b_mod.F90"],
+        },
+        "fragments": {
+            "frag/user.f90": ["frag/mod.F90"],
+        },
+    },
 )
 
 # Scenario: a use on a branch that is off
@@ -200,9 +249,13 @@ fortran_library(
     tags = ["manual"],
 )
 
-build_test(
+module_edges_test(
     name = "use_on_off_branch_test",
-    targets = [":use_on_off_branch"],
+    edges = {
+        "use_on_off_branch": {
+            "offuse/z_last.F90": ["offuse/a_first.F90"],
+        },
+    },
 )
 
 # Scenario: a module on a branch that is off
@@ -230,12 +283,16 @@ fortran_library(
     tags = ["manual"],
 )
 
-build_test(
+module_edges_test(
     name = "module_on_off_branch_test",
-    targets = [
-        ":module_on_off_branch",
-        ":module_on_off_branch_plain",
-    ],
+    edges = {
+        "module_on_off_branch": {
+            "offmod/c_user.f90": ["offmod/b_tuned.F90"],
+        },
+        "module_on_off_branch_plain": {
+            "offmod/c_user.f90": ["offmod/a_plain.F90"],
+        },
+    },
 )
 
 # Scenario: a module name that a macro gives
@@ -252,9 +309,78 @@ fortran_library(
     tags = ["manual"],
 )
 
-build_test(
+module_edges_test(
     name = "module_name_from_macro_test",
-    targets = [":module_name_from_macro"],
+    edges = {
+        "module_name_from_macro": {
+            "macroname/a_user.F90": ["macroname/z_fast_backend.f90"],
+        },
+    },
+)
+
+# Scenario: one header with a module in several sources
+# Given a free-form and a fixed-form source that #include a header with a module
+# And a source that uses the module
+# When Bazel builds the library
+# Then it is one definition, as the compiler's text says which file each line came from
+# And the sources that write the module file do so one after the other, and the user comes last
+fortran_library(
+    name = "shared_header",
+    srcs = [
+        "header/a.F90",
+        "header/b.F",
+        "header/c.f90",
+    ],
+    hdrs = ["header/shared.h"],
+    tags = ["manual"],
+)
+
+module_edges_test(
+    name = "one_header_in_two_sources_test",
+    edges = {
+        "shared_header": {
+            "header/b.F": ["header/a.F90"],
+            "header/c.f90": ["header/b.F"],
+        },
+    },
+)
+
+# Scenario: a source that another tool generated
+# Given a source with the line markers of its template, and an INCLUDE of a file next to the source
+# When Bazel builds the library
+# Then the scanner finds the file, and reads the use in it
+fortran_library(
+    name = "generated_source",
+    srcs = [
+        "made/a.F90",
+        "made/z.f90",
+    ],
+    hdrs = ["made/body.inc"],
+    tags = ["manual"],
+)
+
+module_edges_test(
+    name = "source_with_foreign_line_markers_test",
+    edges = {"generated_source": {"made/a.F90": ["made/z.f90"]}},
+)
+
+# Scenario: a preprocessed fixed-form line wider than 72 columns
+# Given copts = ["-ffixed-line-length-132"], and a module name in a use that crosses column 72
+# When Bazel builds the library
+# Then the scanner reads the whole name, also where the compiler's text wraps the line
+fortran_library(
+    name = "wide_fixed_form",
+    srcs = [
+        "wide/a.F",
+        "wide/z.f90",
+    ],
+    copts = ["-ffixed-line-length-132"],
+    tags = ["manual"],
+)
+
+module_edges_test(
+    name = "wide_fixed_form_test",
+    edges = {"wide_fixed_form": {"wide/a.F": ["wide/z.f90"]}},
 )
 
 # Scenario: a file that includes itself behind an #if guard
@@ -271,10 +397,13 @@ fortran_library(
     tags = ["manual"],
 )
 
-build_test(
+module_edges_test(
     name = "guarded_self_include_test",
-    timeout = "short",
-    targets = [":self_include"],
+    edges = {
+        "self_include": {
+            "selfinc/m.F90": ["selfinc/k.f90"],
+        },
+    },
 )
 
 # Scenario: a byte-order mark and non-breaking spaces
@@ -299,12 +428,16 @@ fortran_library(
     tags = ["manual"],
 )
 
-build_test(
+module_edges_test(
     name = "bom_and_nbsp_test",
-    targets = [
-        ":bom",
-        ":nbsp",
-    ],
+    edges = {
+        "bom": {
+            "bom/b.f90": ["bom/a.f90"],
+        },
+        "nbsp": {
+            "nbsp/a.f90": ["nbsp/z.f90"],
+        },
+    },
 )
 
 # Scenario: fixed-form columns past 72
@@ -323,9 +456,14 @@ fortran_library(
     tags = ["manual"],
 )
 
-build_test(
+module_edges_test(
     name = "fixed_form_sequence_field_test",
-    targets = [":col73"],
+    edges = {
+        "col73": {
+            "col73/b.f90": ["col73/a.f"],
+            "col73/tb.f90": ["col73/ta.f"],
+        },
+    },
 )
 
 # Scenario: statement labels
@@ -344,9 +482,16 @@ fortran_library(
     tags = ["manual"],
 )
 
-build_test(
+module_edges_test(
     name = "labeled_statements_test",
-    targets = [":labels"],
+    edges = {
+        "labels": {
+            "label/b.f90": ["label/a.f90"],
+            "label/c.f": ["label/a.f90"],
+            "label/d.f": ["label/a.f90"],
+            "label/e.f90": ["label/d.f"],
+        },
+    },
 )
 
 # Scenario: unusual but valid names
@@ -372,12 +517,16 @@ fortran_library(
     tags = ["manual"],
 )
 
-build_test(
+module_edges_test(
     name = "unusual_module_names_test",
-    targets = [
-        ":dollar",
-        ":named_procedure",
-    ],
+    edges = {
+        "dollar": {
+            "dollar/b.f90": ["dollar/a.f90"],
+        },
+        "named_procedure": {
+            "proc/user.f90": ["proc/procedure.f90"],
+        },
+    },
 )
 
 # Scenario: long lines and short statements
@@ -402,12 +551,16 @@ fortran_library(
     tags = ["manual"],
 )
 
-build_test(
+module_edges_test(
     name = "long_and_short_statements_test",
-    targets = [
-        ":long_line",
-        ":short_segments",
-    ],
+    edges = {
+        "long_line": {
+            "long/b.f90": ["long/a.f90"],
+        },
+        "short_segments": {
+            "semi/b.f90": ["semi/a.f90"],
+        },
+    },
 )
 
 # Scenario: statements that start with `use` but are not USE
@@ -426,9 +579,15 @@ fortran_library(
     tags = ["manual"],
 )
 
-build_test(
+module_edges_test(
     name = "use_named_entities_test",
-    targets = [":use_shaped"],
+    edges = {
+        "use_shaped": {
+            "usevar/a.f90": ["usevar/b.f90"],
+            "usevar/c.f": ["usevar/d.f"],
+            "usevar/e.f90": ["usevar/b.f90"],
+        },
+    },
 )
 
 # Scenario: preprocessor lines
@@ -455,12 +614,16 @@ fortran_library(
     tags = ["manual"],
 )
 
-build_test(
+module_edges_test(
     name = "preprocessor_lines_test",
-    targets = [
-        ":directives",
-        ":splice",
-    ],
+    edges = {
+        "directives": {
+            "directive/new.f90": ["directive/old.F90"],
+        },
+        "splice": {
+            "splice/b.f90": ["splice/a.F90"],
+        },
+    },
 )
 
 # Scenario: fixed-form comment and continuation columns
@@ -486,12 +649,19 @@ fortran_library(
     tags = ["manual"],
 )
 
-build_test(
+module_edges_test(
     name = "fixed_form_columns_test",
-    targets = [
-        ":col6_bang",
-        ":percent",
-    ],
+    edges = {
+        "col6_bang": {
+            "bang6/b.f": [
+                "bang6/c.f",
+                "bang6/d.f",
+            ],
+        },
+        "percent": {
+            "pct/c.f": ["pct/b.f"],
+        },
+    },
 )
 
 # Scenario: quotes and blanks in source paths
@@ -516,12 +686,16 @@ fortran_library(
     tags = ["manual"],
 )
 
-build_test(
+module_edges_test(
     name = "odd_source_paths_test",
-    targets = [
-        ":blank_path",
-        ":quoted_paths",
-    ],
+    edges = {
+        "blank_path": {
+            "blank dir/b.f90": ["blank dir/a.f90"],
+        },
+        "quoted_paths": {
+            "quote/z.f90": ["quote/it's.f90"],
+        },
+    },
 )
 
 # Scenario: -Werror in copts
@@ -651,9 +825,12 @@ filegroup(
             "blank dir/**",
             "quote/**",
             # read through the compiler's text in a build, not as written
+            "header/**",
             "macroname/**",
+            "made/**",
             "offmod/**",
             "offuse/**",
+            "wide/**",
         ],
     ),
 )

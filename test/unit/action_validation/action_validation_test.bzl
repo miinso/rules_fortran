@@ -287,11 +287,12 @@ def _test_mod_hdr_is_compile_input_impl(env, target):
     _compile(env, target).inputs().contains_predicate(matching.file_basename_equals("test.mod"))
 
 # Scenario: the compiler preprocesses a .F90 source once more, for the module order
-# Given a library with a define, a copt, one .F90 source and one .f90 source
+# Given a library with a define, a copt, an include dir, one .F90 source and one .f90 source
 # When Bazel analyzes the library
 # Then the library has one preprocess action, on the .F90 source
 # And that action runs the compiler with -E and without -c
 # And every other flag of that action is a flag of the compile of the same source
+# And that action lacks only the module dirs and the output of that compile
 # And the action that orders the modules takes the output of that action
 def _test_preprocessed_source_is_preprocessed_for_the_order(name):
     util.helper_target(
@@ -300,6 +301,7 @@ def _test_preprocessed_source_is_preprocessed_for_the_order(name):
         srcs = ["simple.F90", "simple_regular.f90"],
         copts = ["-O1"],
         defines = ["USE_MPI"],
+        includes = ["include"],
     )
     analysis_test(
         name = name,
@@ -333,6 +335,15 @@ def _test_preprocessed_source_is_preprocessed_for_the_order_impl(env, target):
         [arg for arg in argv[1:] if arg not in own and arg not in compile_argv],
         expr = "flags of the preprocess that the compile lacks",
     ).has_size(0)
+    env.expect.that_collection(
+        [
+            arg
+            for arg in compile_argv[1:]
+            if arg not in argv and arg != "-c" and not arg.endswith(".o") and
+               not arg.startswith("-J") and not arg.endswith("_module_pass/modules")
+        ],
+        expr = "flags of the compile that the preprocess lacks",
+    ).has_size(0)
 
     orders = [a for a in actions if a.mnemonic == "FortranModuleOrder"]
     env.expect.that_collection(orders, expr = "order actions").has_size(1)
@@ -340,6 +351,51 @@ def _test_preprocessed_source_is_preprocessed_for_the_order_impl(env, target):
         [f.path for f in orders[0].inputs.to_list()],
         expr = "inputs of the order action",
     ).contains(text.path)
+
+# Scenario: -cpp in copts puts every source through the preprocess action
+# Given a library with copts = ["-cpp"] and two .f90 sources
+# When Bazel analyzes the library
+# Then the library has one preprocess action per source
+def _test_cpp_copt_preprocesses_every_source_for_the_order(name):
+    util.helper_target(
+        fortran_library,
+        name = name + "_lib",
+        srcs = ["module_a.f90", "module_b.f90"],
+        copts = ["-cpp"],
+    )
+    analysis_test(
+        name = name,
+        impl = _test_cpp_copt_preprocesses_every_source_for_the_order_impl,
+        target = name + "_lib",
+    )
+
+def _test_cpp_copt_preprocesses_every_source_for_the_order_impl(env, target):
+    env.expect.that_collection(
+        [a for a in target[TestingAspectInfo].actions if a.mnemonic == "FortranPreprocess"],
+        expr = "preprocess actions",
+    ).has_size(2)
+
+# Scenario: -P in copts does not reach the preprocess action
+# Given a library with copts = ["-P"], one .F90 source and one .f90 source
+# When Bazel analyzes the library
+# Then the compile of the .F90 source has -P
+# And its preprocess action has none, as -P leaves out the line markers that the scanner reads
+def _test_preprocess_action_keeps_line_markers(name):
+    util.helper_target(
+        fortran_library,
+        name = name + "_lib",
+        srcs = ["simple.F90", "simple_regular.f90"],
+        copts = ["-P"],
+    )
+    analysis_test(
+        name = name,
+        impl = _test_preprocess_action_keeps_line_markers_impl,
+        target = name + "_lib",
+    )
+
+def _test_preprocess_action_keeps_line_markers_impl(env, target):
+    _argv_of_compile_of(env, target, "simple.F90").contains("-P")
+    env.expect.that_target(target).action_named("FortranPreprocess").argv().not_contains("-P")
 
 # Scenario: a library with nothing to preprocess, or with one source, gets no preprocess action
 # Given a library of two .f90 sources, and a library of one .F90 source
@@ -389,6 +445,8 @@ def action_validation_test_suite(name):
             _test_defines_without_preprocessed_source_fail,
             _test_defines_reach_preprocessed_sources_only,
             _test_preprocessed_source_is_preprocessed_for_the_order,
+            _test_cpp_copt_preprocesses_every_source_for_the_order,
+            _test_preprocess_action_keeps_line_markers,
             _test_no_preprocess_action_without_need,
             _test_inc_hdr_is_compile_input,
             _test_mod_hdr_is_compile_input,
