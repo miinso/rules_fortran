@@ -19,7 +19,7 @@ def _plain_argument_stays(env):
         env.expect.that_str(param_file_arg(arg)).equals(arg)
 
 # Scenario: an argument with a blank stays one argument
-# Given arguments with a space, a tab and a line break
+# Given arguments with a space and with a tab
 # When the rules write them for a param file
 # Then a backslash is in front of each blank
 def _test_blank_does_not_split(name):
@@ -28,7 +28,16 @@ def _test_blank_does_not_split(name):
 def _blank_does_not_split(env):
     env.expect.that_str(param_file_arg("-Ia dir/b")).equals("-Ia\\ dir/b")
     env.expect.that_str(param_file_arg("a\tb")).equals("a\\\tb")
-    env.expect.that_str(param_file_arg("a\nb")).equals("a\\\nb")
+
+# Scenario: an argument keeps its line breaks
+# Given an argument with a line break
+# When the rules write it for a param file
+# Then the line break is inside quotes, because gcc 15 drops one after a backslash
+def _test_line_breaks_stay(name):
+    unit_test(name = name, impl = _line_breaks_stay)
+
+def _line_breaks_stay(env):
+    env.expect.that_str(param_file_arg("a\nb")).equals("a'\n'b")
 
 # Scenario: an argument keeps its quotes
 # Given arguments with double quotes and with an apostrophe
@@ -67,6 +76,7 @@ def param_file_test_suite(name):
         tests = [
             _test_plain_argument_stays,
             _test_blank_does_not_split,
+            _test_line_breaks_stay,
             _test_quotes_stay,
             _test_backslashes_stay,
             _test_empty_argument_stays,

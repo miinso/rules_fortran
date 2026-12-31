@@ -4,16 +4,17 @@
 """Arguments in a param file (@file) that flang or gfortran reads."""
 
 # the backslash first, so the ones put in front of the others stay single.
-# the same characters as bazel's own param files for gcc and clang: \013 is a
-# vertical tab, \014 a form feed
-_SPECIAL_CHARACTERS = ["\\", "'", "\"", " ", "\t", "\r", "\n", "\013", "\014"]
+# \013 is a vertical tab, \014 a form feed. with the line break these are the
+# characters of bazel's own param files for gcc and clang
+_SPECIAL_CHARACTERS = ["\\", "'", "\"", " ", "\t", "\r", "\013", "\014"]
 
 def param_file_arg(arg):
     """One argument as a param file in the "multiline" format must hold it.
 
     the "shell" format of bazel puts single quotes around an argument. llvm and
     gcc up to 14 read a backslash inside them as an escape, newer gcc does not.
-    a backslash in front of each special character reads the same everywhere.
+    a backslash in front of a special character reads the same everywhere. only
+    a line break needs quotes: gcc 15 and newer drop it after a backslash.
 
     Args:
         arg: the argument as the compiler must see it
@@ -25,7 +26,7 @@ def param_file_arg(arg):
         return "''"
     for character in _SPECIAL_CHARACTERS:
         arg = arg.replace(character, "\\" + character)
-    return arg
+    return arg.replace("\n", "'\n'")
 
 def add_param_file_args(args, values):
     """Adds strings to an Args object that goes into a param file.
