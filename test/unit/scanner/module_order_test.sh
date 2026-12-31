@@ -196,12 +196,14 @@ params inside "src inside/a.F" "text inside/a.txt" "dump inside/dump"
 # Scenario: a source that another tool generated from a template
 # Given a text whose markers name a template that is no input of the target
 # And an INCLUDE line for a file next to the source, which uses module zed
+# And an include dir with another file of that name
 # When the scanner runs
 # Then it finds the file next to the source, and reads the use
-mkdir -p made
+mkdir -p made/other
 printf 'use zed\n' > made/body.inc
+printf 'use other\n' > made/other/body.inc
 printf '# 1 "made/a.F90"\n# 1 "/tmpl/foo.fypp"\nmodule a\n  include "body.inc"\nend module\n' > made/a.txt
-params made "file made/body.inc" "src made/a.F90" "text made/a.txt" "dump made/dump"
+params made "include made/other" "file made/other/body.inc" "file made/body.inc" "src made/a.F90" "text made/a.txt" "dump made/dump"
 "$scanner" made/params || fail "made: scanner failed"
 [ "$(grep '^N ' made/dump)" = "N zed" ] || fail "made: needs were $(grep '^N ' made/dump)"
 
