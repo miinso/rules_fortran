@@ -85,7 +85,7 @@ if largest and 'GEBAL' in output:
 elif largest and not float(largest.group(1).replace('D', 'E')) < 20:
     other_failures.append(largest.group(0))
 # the balance tests count examples, and the dmd tests do not count
-if tests_run == 0 and not re.search(r'examples tested += +[1-9]|ALL TESTS PASSED', output):
+if tests_run + tests_failed == 0 and not re.search(r'examples tested += +[1-9]|ALL TESTS PASSED', output):
     other_failures.append("the program tested nothing")
 for line in other_failures:
     print(f"ERROR: {line}")

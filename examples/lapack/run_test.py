@@ -58,6 +58,7 @@ class RunTest(unittest.TestCase):
         passed, log = judge(" CGE:      3 out of   3653 tests failed to pass the threshold", END)
         self.assertFalse(passed, log)
         self.assertIn("Tests failed: 3", log)
+        self.assertNotIn("tested nothing", log)
 
     # Scenario: a failure in words fails the test
     # Given a program that states a failure without a count
