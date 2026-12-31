@@ -40,6 +40,17 @@ bazel test --config=wasm //wasm:hello_wasm_test //wasm:full_wasm_test //wasm:omp
 - the unit tests, the integration tests, the smoke module and the examples, on 5 hosts x 3 Bazel versions. `flang_version_test` downloads a second compiler, so it runs with Bazel 9 alone
 - once a week the Netlib LAPACK suite, on Linux x86_64 with and without `-c opt` and on Linux ARM64 with `-c opt`
 
+## License Lines
+
+A source file that you add or edit starts with two lines, the copyright line of `NOTICE` and the license:
+
+```python
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+```
+
+A file from another project keeps its own notice at the top. A line below it says that we changed the file.
+
 ## Documentation
 
 The API reference comes from the docstrings of the rules. To see the site locally:
