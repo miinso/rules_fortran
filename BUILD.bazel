@@ -7,6 +7,15 @@ exports_files([
     "README.md",
 ])
 
+# a test compares the two
+exports_files(
+    [
+        ".bcr/presubmit.yml",
+        ".github/workflows/ci.yaml",
+    ],
+    visibility = ["//test/unit/bcr:__pkg__"],
+)
+
 filegroup(
     name = "srcs",
     testonly = True,

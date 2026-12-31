@@ -84,6 +84,31 @@ jobs:
       - name: Run wasm32 tests
         run: cd examples && bazel test --config=wasm //wasm:hello_wasm_test //wasm:full_wasm_test //wasm:omp_hello_wasm_test --verbose_failures --test_output=all
 
+  # the linux distributions of the registry's presubmit that no runner has, in its own
+  # containers: flang links with the linker and the libraries of the machine
+  distros:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: fedora45-java25
+            name: Fedora 45
+          - image: debian13
+            name: Debian 13
+    name: ${{ matrix.name }}
+    container: gcr.io/bazel-public/${{ matrix.image }}
+    env:
+      USE_BAZEL_VERSION: 9.x
+    steps:
+      - uses: actions/checkout@v7
+      - uses: bazel-contrib/setup-bazel@0.19.2
+        with:
+          bazelisk-cache: true
+          bazelisk-version: 1.x
+      - name: Run bcr smoke module
+        run: cd e2e/smoke && bazel test //... --verbose_failures --test_output=all
+
   docs:
     runs-on: ubuntu-latest
     steps:
