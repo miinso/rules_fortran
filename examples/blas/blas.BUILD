@@ -249,7 +249,12 @@ ZBLAS3_SRCS = [
 
 # netlib's default opt level, plus -w to keep vendored-source warnings out of ci logs
 # - See: https://flang.llvm.org/docs/OptionComparison.html
-BLAS_COPTS = ["-O2", "-w"]
+BLAS_COPTS = [
+    "-O2",
+    # no fused multiply-add, as in INSTALL/make.inc.flang of Reference-LAPACK
+    "-ffp-contract=off",
+    "-w",
+]
 
 # Core libraries without error handlers (BLAS routines only, no xerbla)
 # These are public so test programs can use them with their own xerbla implementations
