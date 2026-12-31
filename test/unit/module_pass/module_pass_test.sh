@@ -200,20 +200,68 @@ run freed 4 || fail "freed: failed: $(cat freed/log)"
 
 # Scenario: another try for two sources that write one module file
 # Given three sources that write one file, each of which leaves a note when another one runs
-# And the first and the third need a module of a source that takes a second, and an order file that does not say so
-# When the pass runs with up to 4 at a time
-# Then it succeeds, and no source left a note
+# And the first two need a module of the third, and an order file that does not say so
+# When the pass runs with up to 3 at a time
+# Then it succeeds: the first two fail, and both get another try
+# And no source left a note
 mkdir -p tries
 alone='mkdir tries/lock 2> /dev/null || echo > tries/note; sleep 0.3; rmdir tries/lock 2> /dev/null'
-for k in a c; do printf 'need slow; %s; echo > "$out/same.mod"\n' "$alone" > "tries/$k"; done
-printf '%s; echo > "$out/same.mod"\n' "$alone" > tries/b
-printf 'sleep 1; echo > "$out/slow.mod"\n' > tries/slow
-printf '%s\n' "src tries/a" "module same" "src tries/b" "module same" "src tries/c" "module same" \
-  "src tries/slow" "module slow" > tries/order
+for k in a b; do printf 'need c; %s; echo > "$out/same.mod"\n' "$alone" > "tries/$k"; done
+printf '%s; echo > "$out/same.mod"; echo > "$out/c.mod"\n' "$alone" > tries/c
+printf '%s\n' "src tries/a" "module same" "src tries/b" "module same" "src tries/c" "module same" "module c" > tries/order
 if [ "$cores" -gt 1 ]; then
-  run tries 4 || fail "tries: failed: $(cat tries/log)"
+  run tries 3 || fail "tries: failed: $(cat tries/log)"
   [ ! -e tries/note ] || fail "tries: two of them ran at once"
 fi
+
+# Scenario: another try comes before a later writer of the same module file
+# Given two sources that write one file, the first of which needs a module of a source further down
+# And an order file that does not say so
+# When the pass runs with up to 3 at a time
+# Then it succeeds, and the file is from the last source in the order that writes it
+mkdir -p turn
+printf 'need far; echo a > "$out/same.mod"\n' > turn/a
+printf 'echo b > "$out/same.mod"\n' > turn/b
+printf 'sleep 0.5; echo > "$out/far.mod"\n' > turn/far
+printf '%s\n' "src turn/a" "module same" "src turn/b" "module same" "src turn/far" "module far" > turn/order
+run turn 3 || fail "turn: failed: $(cat turn/log)"
+[ "$(cat turn/out/same.mod)" = b ] || fail "turn: the module file is from $(cat turn/out/same.mod)"
+
+# Scenario: an error in the first of two sources that write one module file
+# Given two sources that write one file, the first of which has an error
+# And two sources that use a module of the second, and each fail unless the other one runs at the same time
+# When the pass runs with up to 3 at a time
+# Then it fails, and the two ran at the same time
+# And the source with the error ran twice, not once more for each source that succeeded
+mkdir -p broken
+printf 'echo >> broken/runs; echo "a: syntax error"; exit 1\n' > broken/a
+printf 'echo > "$out/same.mod"; echo > "$out/b.mod"\n' > broken/b
+for k in c d; do
+  other=$([ $k = c ] && echo d || echo c)
+  # a second try must not find what the first one left, so a failure cleans up
+  printf 'need b; echo > broken/%s.on; for i in $(seq 50); do [ -f broken/%s.on ] && { echo > "$out/%s.mod"; exit 0; }; sleep 0.1; done; rm broken/%s.on; exit 1\n' \
+    $k $other $k $k > "broken/$k"
+done
+printf '%s\n' "src broken/a" "module same" "src broken/b" "module same" "module b" \
+  "src broken/c" "after 1" "module c" "src broken/d" "after 1" "module d" > broken/order
+if [ "$cores" -gt 1 ]; then
+  run broken 3 && fail "broken: succeeded"
+  [ -f broken/out/c.mod ] && [ -f broken/out/d.mod ] || fail "broken: the two did not run at once: $(cat broken/log)"
+  [ "$(wc -l < broken/runs | tr -d ' ')" = 2 ] || fail "broken: the source with the error ran $(wc -l < broken/runs) times"
+fi
+
+# Scenario: two sources that write the file of one submodule
+# Given two sources that write it, each of which leaves a note when the other one runs
+# When the pass runs with up to 2 at a time
+# Then it succeeds, and no source left a note
+mkdir -p leaves
+alone='mkdir leaves/lock 2> /dev/null || echo > leaves/note; sleep 0.3; rmdir leaves/lock 2> /dev/null'
+printf 'echo > "$out/par.mod"\n' > leaves/par
+for k in a b; do printf 'need par; %s; echo > "$out/par@mid.smod"\n' "$alone" > "leaves/$k"; done
+printf '%s\n' "src leaves/par" "module par" "src leaves/a" "after 0" "submodule par:mid" "submodule par:a" \
+  "src leaves/b" "after 0" "submodule par:mid" "submodule par:b" > leaves/order
+run leaves 2 || fail "leaves: failed: $(cat leaves/log)"
+[ ! -e leaves/note ] || fail "leaves: the two ran at once"
 
 # Scenario: another try for a source that writes a module file and one that reads it
 # Given two sources that write one file, and a source that reads it and comes after the second one

@@ -20,8 +20,9 @@
  * the order file has a `src <path>` line for every source that defines a module
  * or submodule, each after the sources whose modules it uses. the lines under a
  * source belong to it: `after <n>` for each of those sources, where n counts the
- * `src` lines from 0, and `module <name>` for each module it defines. sources
- * that define no module are left out: nothing needs them compiled first.
+ * `src` lines from 0, and `module <name>` or `submodule <parent>:<name>` for each
+ * one it defines. sources that define neither are left out: nothing needs them
+ * compiled first.
  * module_pass.c reads this file.
  *
  * this is a statement scanner, not a parser. it joins continuation lines, skips
@@ -1065,8 +1066,8 @@ static void write_order(void) {
             append_z(&text, number);
         }
         for (i = first_provide[s]; i < end_provide[s]; i++) {
-            /* `parent:name` is a submodule: no source can `use` it */
-            if (find_char(provide_name.v[i].s, provide_name.v[i].n, ':', 0) != NPOS) continue;
+            /* `parent:name` is a submodule: no source can `use` it, but it has a file too */
+            if (find_char(provide_name.v[i].s, provide_name.v[i].n, ':', 0) != NPOS) append_z(&text, "sub");
             append_z(&text, "module ");
             append(&text, provide_name.v[i].s, provide_name.v[i].n);
             append_z(&text, "\n");

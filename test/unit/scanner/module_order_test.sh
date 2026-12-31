@@ -303,7 +303,7 @@ params nomod "src nomod/x.f90" "src nomod/y.f90"
 # And a source with two modules, and a submodule in a source of its own
 # When the scanner runs
 # Then the order file names each source that another comes after, once
-# And it names the modules of each source, and no submodule
+# And it names the modules and the submodules of each source
 mkdir -p deps
 printf 'module top\n  use left\n  use right\n  use left\n  use elsewhere\nend module\n' > deps/a.f90
 printf 'module left\nend module\nmodule left2\nend module\n' > deps/b.f90
@@ -315,8 +315,22 @@ expected=$(printf '%s\n' \
   "src deps/b.f90" "module left" "module left2" \
   "src deps/c.f90" "after 0" "module right" \
   "src deps/a.f90" "after 0" "after 1" "module top" \
-  "src deps/d.f90" "after 2")
+  "src deps/d.f90" "after 2" "submodule top:detail")
 [ "$(cat deps/order)" = "$expected" ] || fail "deps: order was $(cat deps/order)"
+
+# Scenario: sources that include one file with a module and a submodule
+# Given a.f90 and b.f90, which both include the file of module shk and its submodule impl
+# When the scanner runs
+# Then the order file names both under each source, as the compile of each one writes their files
+mkdir -p twice
+printf 'module shk\nend module\nsubmodule (shk) impl\nend submodule\n' > twice/shk.inc
+for m in a b; do printf "include 'shk.inc'\nmodule $m\nend module\n" > "twice/$m.f90"; done
+params twice "file twice/shk.inc" "src twice/a.f90" "src twice/b.f90"
+"$scanner" twice/params || fail "twice: scanner failed"
+expected=$(printf '%s\n' \
+  "src twice/a.f90" "module shk" "submodule shk:impl" "module a" \
+  "src twice/b.f90" "module shk" "submodule shk:impl" "module b")
+[ "$(cat twice/order)" = "$expected" ] || fail "twice: order was $(cat twice/order)"
 
 # Scenario: paths with a blank, a double quote or a - in front
 # Given sources whose paths hold a blank or a double quote (not on windows), or start with -
