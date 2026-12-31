@@ -45,7 +45,7 @@ choose() {
 bazel_dep(name = "rules_cc", version = "0.2.30")
 
 flang = use_extension("@rules_fortran//fortran:extensions.bzl", "flang")
-flang.version(version = "$1")
+flang.version(version = "$1"${2:+, sha256 = $2})
 EOF
 }
 
@@ -78,3 +78,22 @@ for word in v21.1.7 v20.1.8 v21.1.8 sha256; do
     *) echo "FAIL: the error does not name $word: $out" >&2; exit 1 ;;
   esac
 done
+
+# Scenario: a workspace brings the checksums of a release that the rules do not know
+# Given a workspace that asks for flang 21.1.7, with a checksum for each platform
+# When Bazel builds the program
+# Then the rules ask flang-releases for the archive of that version
+sum=$(printf '0%.0s' {1..64})
+choose v21.1.7 "{
+    \"aarch64-unknown-linux-gnu\": \"$sum\",
+    \"arm64-apple-darwin\": \"$sum\",
+    \"x86_64-apple-darwin\": \"$sum\",
+    \"x86_64-pc-windows-msvc\": \"$sum\",
+    \"x86_64-unknown-linux-gnu\": \"$sum\",
+}"
+# nobody published that version, so the download fails. its address is what counts
+out=$(bazel build //:main 2>&1) || true
+case "$out" in
+  */releases/download/v21.1.7/flang+llvm-21.1.7-*) ;;
+  *) echo "FAIL: the rules did not ask for that release: $out" >&2; exit 1 ;;
+esac
