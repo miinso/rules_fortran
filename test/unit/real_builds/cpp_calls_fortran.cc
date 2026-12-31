@@ -1,3 +1,6 @@
+// Copyright 2025-2026 Minseo Park and contributors
+// SPDX-License-Identifier: Apache-2.0
+
 // the standard library headers make msvc record which c runtime this object wants
 #include <cstdio>
 #include <vector>

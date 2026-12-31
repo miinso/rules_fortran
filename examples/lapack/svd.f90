@@ -1,3 +1,6 @@
+! Copyright 2025-2026 Minseo Park and contributors
+! SPDX-License-Identifier: Apache-2.0
+
 ! compute SVD using DGESVD: A = U * diag(S) * V^T
 ! A = [1 2 3; 4 5 6; 7 8 10]
 

@@ -1,3 +1,6 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Unit tests for reading a flang-releases tag."""
 
 load("@rules_testing//lib:analysis_test.bzl", "test_suite")

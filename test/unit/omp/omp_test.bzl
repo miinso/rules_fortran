@@ -1,3 +1,6 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Unit tests for OpenMP compilation and linking."""
 
 load("@rules_cc//cc:cc_import.bzl", "cc_import")

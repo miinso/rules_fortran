@@ -1,3 +1,6 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Reads the minimum macOS version out of a cc toolchain's command line."""
 
 _MIN_OS_PREFIXES = ("-mmacosx-version-min=", "-mmacos-version-min=")

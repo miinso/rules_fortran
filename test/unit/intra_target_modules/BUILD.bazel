@@ -1,3 +1,6 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Unit tests for sources of one target that use each other's modules."""
 
 load(":intra_target_modules_test.bzl", "intra_target_modules_test_suite")

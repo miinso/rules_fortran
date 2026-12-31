@@ -1,3 +1,6 @@
+// Copyright 2025-2026 Minseo Park and contributors
+// SPDX-License-Identifier: Apache-2.0
+
 // passes while the limit holds: the dll buffers standard output on its own
 #include <cstdio>
 #include <cstdlib>

@@ -1,3 +1,6 @@
+! Copyright 2025-2026 Minseo Park and contributors
+! SPDX-License-Identifier: Apache-2.0
+
 ! lives in a dll, so it runs on the dll's own copy of the fortran runtime
 function dll_unit_is_open(unit) bind(c, name = "dll_unit_is_open") result(is_open)
     use iso_c_binding, only: c_int

@@ -1,3 +1,6 @@
+! Copyright 2025-2026 Minseo Park and contributors
+! SPDX-License-Identifier: Apache-2.0
+
 ! solve Ax = b using Cholesky decomposition (DPOTRF + DPOTRS)
 ! A = [4 2 1; 2 5 3; 1 3 6] (SPD), x = [1 2 3]
 

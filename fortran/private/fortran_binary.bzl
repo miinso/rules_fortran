@@ -1,3 +1,6 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Implementation of fortran_binary rule."""
 
 load(":executable.bzl", "EXECUTABLE_ATTRS", "fortran_executable_impl")

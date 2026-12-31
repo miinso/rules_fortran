@@ -1,3 +1,6 @@
+! Copyright 2025-2026 Minseo Park and contributors
+! SPDX-License-Identifier: Apache-2.0
+
 ! prints, so the link needs the fortran runtime
 function io_sum(n, values) bind(c, name = "io_sum") result(total)
     use iso_c_binding, only: c_double, c_int

@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 # Scenario: fortran and c code record the same build version
 # Given a fortran binary and a cc_library archive that Bazel builds with default flags
 # When the test reads the LC_BUILD_VERSION minimum os and sdk of each file

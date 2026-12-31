@@ -1,3 +1,6 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Unit tests for fortran_library rule."""
 
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")

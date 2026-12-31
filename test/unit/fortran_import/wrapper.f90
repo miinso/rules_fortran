@@ -1,3 +1,6 @@
+! Copyright 2025-2026 Minseo Park and contributors
+! SPDX-License-Identifier: Apache-2.0
+
 ! its own .mod file refers to vendor.mod, so whoever uses this module needs both
 module wrapper
   use vendor

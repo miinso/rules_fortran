@@ -1,3 +1,6 @@
+! Copyright 2025-2026 Minseo Park and contributors
+! SPDX-License-Identifier: Apache-2.0
+
 module fortran_math_mod
     use iso_c_binding, only: c_double
     implicit none

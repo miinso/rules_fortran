@@ -1,3 +1,6 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Bzlmod extensions for rules_fortran."""
 
 load("//fortran:repositories.bzl", "flang_register_toolchains")

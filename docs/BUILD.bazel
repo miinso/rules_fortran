@@ -1,3 +1,6 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Stardoc targets for rules_fortran documentation."""
 
 load("@stardoc//stardoc:stardoc.bzl", "stardoc")

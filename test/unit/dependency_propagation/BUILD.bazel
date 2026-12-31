@@ -1,3 +1,6 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Unit tests for dependency propagation."""
 
 load(":dependency_propagation_test.bzl", "dependency_propagation_test_suite")
