@@ -4,6 +4,7 @@
 """Fortran compilation: the attrs and actions every rule with srcs shares."""
 
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
+load(":param_file.bzl", "add_param_file_args", "param_file_arg", "use_param_file")
 load(":providers.bzl", "FortranInfo")
 
 CompileResultInfo = provider(
@@ -19,8 +20,8 @@ _PREPROCESSED_EXTENSIONS = ["F", "F90", "F95", "F03", "F08"]
 # attrs of every rule that compiles sources (fortran_library, fortran_binary, fortran_test)
 COMPILE_ATTRS = {
     "copts": attr.string_list(
-        doc = "Additional compiler options. They come after the compiler_flags of the toolchain, so they win over those. " +
-              "One entry is one argument: it is not split at blanks, and its quotes stay.",
+        doc = "Additional compiler options. They come after the compiler_flags of the toolchain. " +
+              "One entry is one argument: it is not split at blanks, and its quotes and backslashes stay.",
     ),
     "defines": attr.string_list(
         doc = "Preprocessor defines (e.g., ['_OPENMP', 'USE_MPI']). They apply to this target's " +
@@ -128,6 +129,10 @@ def _module_search_dir(module):
     """
     return module.path if module.is_directory else module.dirname
 
+def _module_search_arg(module):
+    """_module_search_dir as a param file must hold it."""
+    return param_file_arg(_module_search_dir(module))
+
 def _include_dirs(ctx, includes):
     """Execroot paths for the `includes` attr (resolved relative to the package, like rules_cc).
 
@@ -217,8 +222,8 @@ def _add_source_flags(args, toolchain, src, copts, defines):
     the compile of a source and the -E run for the scanner both start from
     these, so both read the source the same way
     """
-    args.add_all(toolchain.compiler_flags)
-    args.add_all(copts)
+    add_param_file_args(args, toolchain.compiler_flags)
+    add_param_file_args(args, copts)
 
     # Free-form or fixed-form
     if _is_free_form(src):
@@ -228,16 +233,16 @@ def _add_source_flags(args, toolchain, src, copts, defines):
 
     if _is_preprocessed(src, copts):
         # Add preprocessor enable flag (e.g., -cpp or -fpp)
-        args.add(toolchain.preprocessor_flag)
+        add_param_file_args(args, [toolchain.preprocessor_flag])
 
         # Add toolchain-level preprocessor flags
-        args.add_all(toolchain.preprocessor_flags)
+        add_param_file_args(args, toolchain.preprocessor_flags)
 
         # Add target-specific preprocessor defines.
         # sources that are not preprocessed get none (the compiler would ignore
         # them, as it does in the module pass); check_defines() rejects
         # a target where that leaves the defines unused
-        args.add_all(defines, format_each = "-D%s")
+        add_param_file_args(args, ["-D" + define for define in defines])
 
 def _preprocess_for_scan(ctx, toolchain, src):
     """Runs the compiler's own preprocessor on one source, for the scanner to read.
@@ -262,12 +267,9 @@ def _preprocess_for_scan(ctx, toolchain, src):
     ))
     args = ctx.actions.args()
     _add_source_flags(args, toolchain, src, ctx.attr.copts, ctx.attr.defines)
-    args.add_all(_include_dirs(ctx, ctx.attr.includes), format_each = "-I%s")
-    args.add("-E")
-    args.add(_source_arg(src))
-    args.add("-o", text.path)
-    args.use_param_file("@%s", use_always = True)
-    args.set_param_file_format("shell")
+    add_param_file_args(args, ["-I" + dir for dir in _include_dirs(ctx, ctx.attr.includes)])
+    add_param_file_args(args, ["-E", _source_arg(src), "-o", text.path])
+    use_param_file(args)
     ctx.actions.run(
         executable = toolchain.compiler,
         arguments = [args],
@@ -398,32 +400,29 @@ def _module_pass(ctx, toolchain, srcs, modules_from_deps):
     pass_args.add(toolchain.compiler)
 
     args = ctx.actions.args()
-    args.add_all(toolchain.compiler_flags)
-    args.add_all([opt for opt in ctx.attr.copts if opt not in _PER_SOURCE_SWITCHES])
+    add_param_file_args(args, toolchain.compiler_flags)
+    add_param_file_args(args, [opt for opt in ctx.attr.copts if opt not in _PER_SOURCE_SWITCHES])
 
     # no form or preprocessing switches of our own: every run gets the same
     # flags, and the compiler picks both from the source's extension
     if _cpp_from_copts(ctx.attr.copts) or [src for src in srcs if _needs_preprocessing(src)]:
-        args.add_all(toolchain.preprocessor_flags)
-        args.add_all(ctx.attr.defines, format_each = "-D%s")
-    args.add(toolchain.module_flag_format.format(module_dir.path))
+        add_param_file_args(args, toolchain.preprocessor_flags)
+        add_param_file_args(args, ["-D" + define for define in ctx.attr.defines])
+    add_param_file_args(args, [toolchain.module_flag_format.format(module_dir.path)])
 
     # the target's own modules before any dep's: the compiler searches -I
     # dirs before the -J one, so a dep's module of the same name would win
-    args.add("-I" + module_dir.path)
+    add_param_file_args(args, ["-I" + module_dir.path])
     args.add_all(
         modules_from_deps,
-        map_each = _module_search_dir,
+        map_each = _module_search_arg,
         format_each = "-I%s",
         uniquify = True,
         expand_directories = False,
     )
-    args.add_all(_include_dirs(ctx, ctx.attr.includes), format_each = "-I%s")
+    add_param_file_args(args, ["-I" + dir for dir in _include_dirs(ctx, ctx.attr.includes)])
     args.add("-fsyntax-only")
-
-    # shell format: an arg with a blank or a quote stays one arg
-    args.use_param_file("@%s", use_always = True)
-    args.set_param_file_format("shell")
+    use_param_file(args)
     ctx.actions.run(
         executable = ctx.executable._module_pass,
         # each compiler run gets the param file of args, then its source
@@ -477,31 +476,26 @@ def compile_fortran(ctx, toolchain, src, modules, copts, defines = [], includes 
     _add_source_flags(args, toolchain, src, copts, defines)
 
     # Module output directory - where this compilation writes .mod files
-    args.add(toolchain.module_flag_format.format(module_output_dir.path))
+    add_param_file_args(args, [toolchain.module_flag_format.format(module_output_dir.path)])
 
     # Module search paths from dependencies.
     # the depset is expanded at execution time, so a large dependency graph
     # is not flattened once per source during analysis
     args.add_all(
         modules,
-        map_each = _module_search_dir,
+        map_each = _module_search_arg,
         format_each = "-I%s",
         uniquify = True,
         expand_directories = False,
     )
 
-    args.add_all(_include_dirs(ctx, includes), format_each = "-I%s")
+    add_param_file_args(args, ["-I" + dir for dir in _include_dirs(ctx, includes)])
 
     # Compile command
-    args.add("-c")
-    args.add(_source_arg(src))
-    args.add("-o", obj.path)
+    add_param_file_args(args, ["-c", _source_arg(src), "-o", obj.path])
     # args.add("-###")
 
-    # Use param file to avoid "Argument list too long" errors on Windows/Linux
-    # This is especially important for large projects like LAPACK with thousands of module directories
-    args.use_param_file("@%s", use_always = True)
-    args.set_param_file_format("shell")
+    use_param_file(args)
 
     # Run compilation
     ctx.actions.run(

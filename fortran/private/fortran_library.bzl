@@ -124,7 +124,8 @@ fortran_library = rule(
         ),
         "linkopts": attr.string_list(
             doc = "Additional linker options (propagated to binaries). " +
-                  "One entry is one argument: it is not split at blanks, and its quotes stay.",
+                  "For a Fortran program one entry is one argument: it is not split at blanks, and its quotes " +
+                  "and backslashes stay. For a cc_binary the C++ toolchain writes the link line.",
         ),
         # https://bazel.build/versions/8.4.0/configure/integrate-cpp
         "_cc_toolchain": attr.label(

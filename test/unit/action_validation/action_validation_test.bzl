@@ -179,6 +179,34 @@ def _test_dep_module_dir_is_searched_impl(env, targets):
     env.expect.that_collection(module_dirs, expr = "module dirs of the dep").has_size(1)
     _compile(env, targets.lib).argv().contains_at_least(["-I" + d for d in module_dirs])
 
+# Scenario: a module dir with a blank in its name is one argument
+# Given a library with a blank in its name that defines a module
+# And a second library that depends on it
+# When Bazel analyzes the second library
+# Then its param file names the module dir of the first one with a backslash before the blank
+def _test_dep_module_dir_with_blank_is_one_argument(name):
+    util.helper_target(
+        fortran_library,
+        name = name + " dep",
+        srcs = ["module_a.f90"],
+    )
+    util.helper_target(
+        fortran_library,
+        name = name + "_lib",
+        srcs = ["module_b.f90"],
+        deps = [name + " dep"],
+    )
+    analysis_test(
+        name = name,
+        impl = _test_dep_module_dir_with_blank_is_one_argument_impl,
+        targets = {"dep": name + " dep", "lib": name + "_lib"},
+    )
+
+def _test_dep_module_dir_with_blank_is_one_argument_impl(env, targets):
+    module_dirs = [d.path for d in targets.dep[FortranInfo].transitive_modules.to_list()]
+    env.expect.that_collection(module_dirs, expr = "module dirs of the dep").has_size(1)
+    _compile(env, targets.lib).argv().contains_at_least(["-I" + d.replace(" ", "\\ ") for d in module_dirs])
+
 # Scenario: an include dir that climbs out of the package fails
 # Given a library with includes that name ".."
 # When Bazel analyzes the library
@@ -385,6 +413,7 @@ def action_validation_test_suite(name):
             _test_generated_hdr_adds_output_include_dir,
             _test_library_with_generated_hdr_builds,
             _test_dep_module_dir_is_searched,
+            _test_dep_module_dir_with_blank_is_one_argument,
             _test_includes_with_dotdot_fail,
             _test_defines_without_preprocessed_source_fail,
             _test_defines_reach_preprocessed_sources_only,

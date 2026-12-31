@@ -3,11 +3,12 @@
 
 """Tests that compile, link and run, for behavior analysis tests cannot see."""
 
+load("@bazel_skylib//rules:build_test.bzl", "build_test")
 load("@bazel_skylib//rules:write_file.bzl", "write_file")
 load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
 load("@rules_cc//cc:cc_import.bzl", "cc_import")
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
-load("//fortran:defs.bzl", "fortran_library", "fortran_test")
+load("//fortran:defs.bzl", "fortran_binary", "fortran_library", "fortran_test")
 
 # Scenario: defines reach the preprocessor
 # Given a source with an uppercase extension
@@ -20,14 +21,97 @@ fortran_test(
     defines = ["EXPECTED_DEFINE"],
 )
 
+# a module that takes a string from a define, and a program that wants "two words" there.
+# two sources, so both the module pass and the compiles read the define
+_GREETING_SRCS = [
+    "greeting.F90",
+    "uses_greeting.f90",
+]
+
 # Scenario: a define keeps its quotes and blanks
 # Given a define whose value is a string of two words
 # When Bazel builds and runs the test
 # Then the program sees the string as the BUILD file has it
 fortran_test(
     name = "define_keeps_quotes_and_blanks_test",
-    srcs = ["string_define.F90"],
+    srcs = _GREETING_SRCS,
     defines = ['GREETING="two words"'],
+)
+
+# Scenario: an option that ends in a backslash takes nothing with it
+# Given a compiler option that ends in a backslash
+# And an option after it, which the sources need to compile
+# When Bazel builds and runs the test
+# Then it exits 0
+fortran_test(
+    name = "option_ends_in_backslash_test",
+    srcs = _GREETING_SRCS,
+    copts = [
+        "-IC:\\include\\",
+        '-DGREETING="two words"',
+    ],
+)
+
+# Scenario: a program has a blank in its name
+# Given a program with two words as its name
+# When Bazel builds it
+# Then it compiles and links
+fortran_binary(
+    name = "blank name",
+    testonly = True,
+    srcs = _GREETING_SRCS,
+    defines = ['GREETING="two words"'],
+)
+
+# bazel itself does not run a test with a blank in its name on linux
+build_test(
+    name = "blank_program_name_test",
+    targets = [":blank name"],
+)
+
+# Scenario: an include dir has a blank in its name
+# Given a source that includes a file from a directory with a blank in its name
+# When Bazel builds and runs the test
+# Then it exits 0
+fortran_test(
+    name = "blank_include_dir_test",
+    srcs = ["uses_include.f90"],
+    hdrs = ["blank dir/limit.inc"],
+    includes = ["blank dir"],
+)
+
+# makes `answer` another name of `given_answer`. without it the program does not link
+_ANSWER_LINKOPT = select({
+    "@platforms//os:macos": ["-Wl,-alias,_given_answer_,_answer_"],
+    "@platforms//os:windows": ["-Wl,/alternatename:answer_=given_answer_"],
+    "//conditions:default": ["-Wl,--defsym=answer_=given_answer_"],
+})
+
+# Scenario: a linkopt that ends in a backslash takes nothing with it
+# Given a linkopt that ends in a backslash
+# And a linkopt after it, which the program needs to link
+# When Bazel builds and runs the test
+# Then it exits 0
+fortran_test(
+    name = "linkopt_ends_in_backslash_test",
+    srcs = ["linked_by_option.f90"],
+    linkopts = ["-LC:\\lib\\"] + _ANSWER_LINKOPT,
+)
+
+# Scenario: a library's linkopt that ends in a backslash takes nothing with it
+# Given a library with a linkopt that ends in a backslash
+# And with a linkopt after it, which the program needs to link
+# When Bazel builds and runs a test that depends on the library
+# Then it exits 0
+fortran_test(
+    name = "library_linkopt_ends_in_backslash_test",
+    srcs = ["linked_by_option.f90"],
+    deps = [":answer_linkopts"],
+)
+
+fortran_library(
+    name = "answer_linkopts",
+    linkopts = ["-LC:\\lib\\"] + _ANSWER_LINKOPT,
 )
 
 # Scenario: a generated source compiles

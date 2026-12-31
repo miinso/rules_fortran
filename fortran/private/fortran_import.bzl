@@ -100,7 +100,8 @@ fortran_import = rule(
         ),
         "linkopts": attr.string_list(
             doc = "Additional linker options (propagated to binaries). " +
-                  "One entry is one argument: it is not split at blanks, and its quotes stay.",
+                  "For a Fortran program one entry is one argument: it is not split at blanks, and its quotes " +
+                  "and backslashes stay. For a cc_binary the C++ toolchain writes the link line.",
         ),
         "modules": attr.label_list(
             allow_files = [".mod", ".smod"],
