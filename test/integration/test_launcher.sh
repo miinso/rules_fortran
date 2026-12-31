@@ -1,4 +1,22 @@
 #!/usr/bin/env bash
+# Copyright 2026 The Bazel Authors. All rights reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#    http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+# From bazelbuild/rules_cc, changed for rules_fortran:
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 # Setup runfiles and the test directory and then run the provided test script.
 
 set -euo pipefail
@@ -50,6 +68,11 @@ trap 'bazel shutdown >/dev/null 2>&1 || :' EXIT
 # --test_env, with --sandbox_writable_path so the sandbox can write to it).
 if [ -n "${REPOSITORY_CACHE:-}" ]; then
     add_to_bazelrc "common --repository_cache=$REPOSITORY_CACHE"
+fi
+
+# a bazel inside a bazel test has long paths, and cl.exe takes 260 characters
+if is_windows; then
+    add_to_bazelrc "startup --output_user_root=$TEST_TMPDIR/o"
 fi
 
 # Make rules_fortran available

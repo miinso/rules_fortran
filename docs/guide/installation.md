@@ -34,11 +34,33 @@ rules_fortran downloads prebuilt LLVM Flang binaries from [miinso/flang-releases
 | macOS ARM64 | arm64-apple-darwin |
 | Windows x86_64 | x86_64-pc-windows-msvc |
 
+## Another Flang Version
+
+The rules know the releases `v20.1.8` and `v21.1.8`, and take `v21.1.8` by default. To pick another one, add this to the `MODULE.bazel` of your project:
+
+```starlark
+flang = use_extension("@rules_fortran//fortran:extensions.bzl", "flang")
+flang.version(version = "v20.1.8")
+```
+
+With `v20.1.8` there is no WebAssembly, and `--macos_minimum_os` has no effect.
+
+For a release that the rules do not know, give its checksums too. They are in the `SHA256SUMS.txt` of the release, and one entry per platform that you build on is enough:
+
+```starlark
+flang.version(
+    version = "<tag of the release>",
+    sha256 = {
+        "x86_64-unknown-linux-gnu": "<sha256 of that archive>",
+    },
+)
+```
+
 ## WebAssembly Cross-Compilation
 
 All host platforms can cross-compile to `wasm32-unknown-emscripten`.
 
-Each Flang release includes `libflang_rt.runtime.wasm32.a`, the Fortran runtime library compiled for WebAssembly. Combined with [emsdk](https://github.com/emscripten-core/emsdk), you can compile Fortran code to run in browsers or Node.js.
+Each Flang release from `v21.1.8` on includes `libflang_rt.runtime.wasm32.a`, the Fortran runtime library compiled for WebAssembly. Combined with [emsdk](https://github.com/emscripten-core/emsdk), you can compile Fortran code to run in browsers or Node.js.
 
 See the [WebAssembly example](/examples/wasm) for details.
 

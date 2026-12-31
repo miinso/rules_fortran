@@ -1,13 +1,20 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Fortran toolchain definitions using prebuilt LLVM/Flang binaries."""
 
-load("@flang_macos_sdk//:sdk.bzl", "MACOS_SDK")
+load("@flang_macos_sdk//:sdk.bzl", "FLANG_TAKES_MINIMUM_OS", "MACOS_SDK")
+load("@platforms//host:constraints.bzl", "HOST_CONSTRAINTS")
 load("//fortran:toolchain.bzl", "fortran_toolchain")
 
 package(default_visibility = ["//visibility:public"])
 
 # flang finds libSystem, the sdk version and -syslibroot from -isysroot; the
 # minimum macos version comes from the cc toolchain (see fortran_toolchain)
-_MACOS_SDK_FLAGS = ["-isysroot", MACOS_SDK] if MACOS_SDK else []
+_MACOS_SDK_FLAGS = [
+    "-isysroot",
+    MACOS_SDK,
+] if MACOS_SDK else []
 
 # ===== Linux x86_64 Toolchain =====
 
@@ -95,6 +102,7 @@ fortran_toolchain(
         "-lm",
         "-lpthread",
     ],
+    macos_minimum_os_from_cc = FLANG_TAKES_MINIMUM_OS,
     module_flag_format = "-J{}",
     runtime_libraries = ["@flang_macos_x86_64//:runtime_libraries"],
     tool_deps = ["@flang_macos_x86_64//:compiler_files"],
@@ -130,6 +138,7 @@ fortran_toolchain(
         "-lm",
         "-lpthread",
     ],
+    macos_minimum_os_from_cc = FLANG_TAKES_MINIMUM_OS,
     module_flag_format = "-J{}",
     runtime_libraries = ["@flang_macos_aarch64//:runtime_libraries"],
     tool_deps = ["@flang_macos_aarch64//:compiler_files"],
@@ -227,11 +236,13 @@ fortran_toolchain(
     linker_flags = [],
     module_flag_format = "-J{}",
     runtime_libraries = ["@flang//:wasm32_runtime_libraries"],
+    tool_deps = ["@flang//:compiler_files"],
 )
 
 toolchain(
     name = "emscripten_wasm32_toolchain",
-    exec_compatible_with = [],
+    # @flang is the compiler of the host, so it runs on machines of that kind alone
+    exec_compatible_with = HOST_CONSTRAINTS,
     target_compatible_with = [
         "@platforms//cpu:wasm32",
     ],
