@@ -41,6 +41,6 @@ program main
 
     max_error = maxval(abs(recon - A_copy))
     print '(A,ES10.2)', "reconstruction error: ", max_error
-    if (max_error > 1d-10) stop 1
+    if (.not. all(abs(recon - A_copy) < 1d-10)) stop 1
 
 end program main

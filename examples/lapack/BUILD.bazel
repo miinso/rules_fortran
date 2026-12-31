@@ -39,7 +39,7 @@ fortran_test(
     ],
 )
 
-# Rank of a complex matrix
+# rank of a complex matrix
 fortran_test(
     name = "rank",
     srcs = ["rank.f90"],

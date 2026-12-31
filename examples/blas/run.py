@@ -1,32 +1,40 @@
 #!/usr/bin/env python3
 # Copyright 2025-2026 Minseo Park and contributors
 # SPDX-License-Identifier: Apache-2.0
-"""driver script to run BLAS tests with input redirection."""
+"""runs a test program of BLAS, and fails if the program finds a fault. level 2 and 3 have an input file."""
 import os
-import sys
 import subprocess
-
-binary = sys.argv[1]
-input_file = sys.argv[2]
+import sys
 
 # windows starts a program by a path with backslashes only
-if os.name == 'nt':
-    binary = os.path.normpath(binary)
-    input_file = os.path.normpath(input_file)
+binary, *inputs = [os.path.normpath(arg) for arg in sys.argv[1:]]
 
-# Parse output filename from input file (first line, quoted)
-with open(input_file, 'r') as f:
-    first_line = f.readline()
-    output_file = first_line.split("'")[1]
-
-with open(input_file, 'r') as f:
-    subprocess.run([binary], stdin=f, check=True, text=True)
-
-# Print test results
-with open(output_file, 'r') as f:
-    results = f.read()
+if inputs:
+    # the first line names the file of the results, in quotes
+    with open(inputs[0]) as f:
+        output_file = f.readline().split("'")[1]
+    with open(inputs[0]) as f:
+        done = subprocess.run([binary], stdin=f)
+    with open(output_file) as f:
+        results = f.read()
+else:
+    done = subprocess.run([binary], stdout=subprocess.PIPE, text=True)
+    results = done.stdout
 print(results)
 
-# the level 2 and 3 drivers exit with 0 whatever they find. SUSPECT: a ratio over its limit
-if 'FAILED' in results or 'SUSPECT' in results or 'END OF TESTS' not in results:
-    sys.exit(1)
+# the programs exit with 0 whatever they find. SUSPECT: a ratio over its limit
+errors = [line.strip() for line in results.splitlines() if 'FAIL' in line or 'SUSPECT' in line]
+if done.returncode != 0:
+    errors.append(f"exit code {done.returncode}")
+if inputs and 'END OF TESTS' not in results:
+    errors.append("the program did not finish")
+if not inputs:
+    # each part of level 1 ends with PASS or FAIL
+    parts = results.count('Test of subprogram')
+    passed = results.count('- PASS -')
+    if errors or not 0 < parts == passed:
+        errors.append(f"{passed} of {parts} parts passed")
+
+for error in errors:
+    print(f"ERROR: {error}")
+sys.exit(1 if errors else 0)

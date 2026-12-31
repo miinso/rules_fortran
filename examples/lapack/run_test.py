@@ -70,6 +70,11 @@ class RunTest(unittest.TestCase):
             "SEC: 2 error messages recorded",
             "1 of 1 Tests FAILED",
             "Input parameter: Invalid input value",
+            "DDRGES: S not in Schur form at eigenvalue      2.",
+            "XYZ:  Unrecognized path name",
+            "*** Invalid integer value in column  3 of input line:",
+            "*** Not enough matrix types on input line",
+            "*** Invalid type request for SGE, type    99: must satisfy  1 <= type <=  11",
             "info is not zero = 2",
             "largest test error = 0.500E+02",
         ):
@@ -78,14 +83,42 @@ class RunTest(unittest.TestCase):
                 self.assertFalse(passed, log)
                 self.assertIn("ERROR: " + line, log)
 
+    # Scenario: a program that tests nothing does not pass
+    # Given a program that comes to its last line without a count of tests
+    # When the runner reads the output
+    # Then the test fails, and the log says that nothing ran
+    def test_nothing(self):
+        for lines in ((), ("total number of examples tested = 0",)):
+            with self.subTest(lines=lines):
+                passed, log = judge(*lines, END)
+                self.assertFalse(passed, log)
+                self.assertIn("ERROR: the program tested nothing", log)
+
+    # Scenario: a program that counts in words of its own passes
+    # Given a program that counts examples, or that says that all passed
+    # When the runner reads the output
+    # Then the test passes
+    def test_other_counts(self):
+        for line in ("total number of examples tested =   13", ">>>> SGEDMD :: ALL TESTS PASSED."):
+            with self.subTest(line=line):
+                passed, log = judge(line, END)
+                self.assertTrue(passed, log)
+
     # Scenario: a large error of the balance test does not fail it
     # Given a program that compares gebal with values of an old compiler
     # And a largest error over the limit
     # When the runner reads the output
-    # Then the test passes
+    # Then the test passes, and the log says that the error does not count
     def test_balance(self):
-        passed, log = judge(".. test output of CGEBAL ..", "largest test error = 0.500E+02", "info is not zero = 0", END)
+        passed, log = judge(
+            ".. test output of CGEBAL ..",
+            "largest test error = 0.500E+02",
+            "info is not zero = 0",
+            "total number of examples tested = 13",
+            END,
+        )
         self.assertTrue(passed, log)
+        self.assertIn("NOTE: not counted: largest test error = 0.500E+02", log)
 
 
 if __name__ == "__main__":

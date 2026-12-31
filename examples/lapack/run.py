@@ -70,15 +70,23 @@ if not finished:
 # "Error in SLALN2: RMAX = ...", "Error code from ...", "TESTS FAILED"
 in_words = re.compile(
     r'Error in |Failure in |Error code from|Error\(s\)|error messages? recorded|failed the tests|failed test'
-    r'|fail the threshold|inconsistent|Bits of error|FAILED|Invalid input|input errors|do not match'
+    r'|fail the threshold|inconsistent|Bits of error|FAILED|input errors|do not match|not in Schur form'
+    # a program goes on after a line of its input that it does not know
+    r'|Unrecognized path name|Invalid (input|integer) value|Invalid type request|Not enough matrix types'
     # the balance tests give numbers and no verdict
     r'|(info is not (0|zero)|ILO or IHI (is )?wrong) *= *[1-9]'
 )
 other_failures = [line.strip() for line in output.splitlines() if in_words.search(line)]
-# the same for their largest error. gebal compares with old values, and no compiler gives those
+# the same for their largest error. 20 is our limit, upstream has none
 largest = re.search(r'largest test error += +(\S+)', output)
-if largest and 'GEBAL' not in output and not float(largest.group(1).replace('D', 'E')) < 20:
+if largest and 'GEBAL' in output:
+    # its expected values are from before 3.6.0, https://github.com/Reference-LAPACK/lapack/issues/42
+    print(f"NOTE: not counted: {largest.group(0)}")
+elif largest and not float(largest.group(1).replace('D', 'E')) < 20:
     other_failures.append(largest.group(0))
+# the balance tests count examples, and the dmd tests do not count
+if tests_run == 0 and not re.search(r'examples tested += +[1-9]|ALL TESTS PASSED', output):
+    other_failures.append("the program tested nothing")
 for line in other_failures:
     print(f"ERROR: {line}")
 

@@ -10,6 +10,9 @@ import unittest
 RUN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "run.py")
 PASSED = " SGEMV  PASSED THE COMPUTATIONAL TESTS (  3461 CALLS)"
 END = " END OF TESTS"
+PART = " Test of subprogram number  7            SNRM2"
+PART_PASSED = "                                    ----- PASS -----"
+PART_FAILED = "                                       FAIL"
 
 
 def judge(*lines, ending="pass"):
@@ -20,6 +23,13 @@ def judge(*lines, ending="pass"):
         with open(os.path.join(tmp, "input"), "w") as f:
             f.write(script)
         done = subprocess.run([sys.executable, RUN, sys.executable, "input"], cwd=tmp, capture_output=True, text=True)
+    return done.returncode == 0, done.stdout + done.stderr
+
+
+def judge_level_1(*lines, ending="pass"):
+    """the same for a program of level 1. it has no input and prints its results"""
+    script = "import os\nprint(%r, flush=True)\n%s\n" % ("\n".join(lines), ending)
+    done = subprocess.run([sys.executable, RUN, sys.executable], input=script, capture_output=True, text=True)
     return done.returncode == 0, done.stdout + done.stderr
 
 
@@ -35,23 +45,25 @@ class RunTest(unittest.TestCase):
     # Scenario: a program that dies does not pass
     # Given a program that stops with an error after its results
     # When the runner reads the results
-    # Then the test fails
+    # Then the test fails, and the log has the exit code
     def test_dies(self):
         passed, log = judge(PASSED, END, ending="os._exit(3)")
         self.assertFalse(passed, log)
+        self.assertIn("ERROR: exit code 3", log)
 
     # Scenario: a program that ends early does not pass
     # Given a program that ends without an error, and without its last line
     # When the runner reads the results
-    # Then the test fails
+    # Then the test fails, and the log says that the program did not finish
     def test_ends_early(self):
         passed, log = judge(PASSED)
         self.assertFalse(passed, log)
+        self.assertIn("ERROR: the program did not finish", log)
 
     # Scenario: a failure fails the test
     # Given a program that writes a failed call, or a ratio over its limit
     # When the runner reads the results
-    # Then the test fails
+    # Then the test fails, and the log has that line as an error
     def test_failures(self):
         for line in (
             " ******* SGEMV  FAILED ON CALL NUMBER:",
@@ -60,6 +72,43 @@ class RunTest(unittest.TestCase):
             with self.subTest(line=line):
                 passed, log = judge(PASSED, line, END)
                 self.assertFalse(passed, log)
+                self.assertIn("ERROR: " + line.strip(), log)
+
+    # Scenario: a program of level 1 that finds no fault passes
+    # Given a program of level 1 that prints PASS for each of its parts
+    # When the runner reads the output
+    # Then the test passes
+    def test_level_1_good(self):
+        passed, log = judge_level_1(PART, PART_PASSED, PART, PART_PASSED)
+        self.assertTrue(passed, log)
+
+    # Scenario: a failed part of level 1 fails the test
+    # Given a program of level 1 that ends without an error
+    # And prints FAIL for a part, with or without a PASS below it
+    # When the runner reads the output
+    # Then the test fails, and the log has the count of parts that passed
+    def test_level_1_failure(self):
+        for lines, count in (((PART, PART_FAILED), "1 of 2"), ((PART, PART_FAILED, PART_PASSED), "2 of 2")):
+            with self.subTest(lines=lines):
+                passed, log = judge_level_1(PART, PART_PASSED, *lines)
+                self.assertFalse(passed, log)
+                self.assertIn("ERROR: FAIL", log)
+                self.assertIn(count + " parts passed", log)
+
+    # Scenario: a program of level 1 that stops early does not pass
+    # Given a program of level 1 that dies, prints nothing, or leaves a part without a result
+    # When the runner reads the output
+    # Then the test fails, and the log says why
+    def test_level_1_stops_early(self):
+        for lines, ending, why in (
+            ((PART, PART_PASSED), "os._exit(3)", "exit code 3"),
+            ((), "pass", "0 of 0 parts passed"),
+            ((PART, PART_PASSED, PART), "pass", "1 of 2 parts passed"),
+        ):
+            with self.subTest(lines=lines, ending=ending):
+                passed, log = judge_level_1(*lines, ending=ending)
+                self.assertFalse(passed, log)
+                self.assertIn(why, log)
 
 
 if __name__ == "__main__":
