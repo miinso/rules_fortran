@@ -1,0 +1,23 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+
+# Scenario: the registry runs what our CI runs
+# Given the presubmit file for the registry, and the workflow of our CI
+# When a script compares them
+# Then the registry tests the smoke module alone, on the Bazel lines of our CI
+sh_test(
+    name = "presubmit_test",
+    size = "small",
+    srcs = ["presubmit_test.sh"],
+    args = [
+        "$(rlocationpath //:.bcr/presubmit.yml)",
+        "$(rlocationpath //:.github/workflows/ci.yaml)",
+    ],
+    data = [
+        "//:.bcr/presubmit.yml",
+        "//:.github/workflows/ci.yaml",
+        "@bazel_tools//tools/bash/runfiles",
+    ],
+)

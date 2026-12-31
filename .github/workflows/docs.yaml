@@ -9,6 +9,8 @@ on:
     paths:
       - 'docs/**'
       - 'fortran/**'
+      - '.bazelversion'
+      - 'MODULE.bazel'
       - '.github/workflows/docs.yaml'
   workflow_dispatch:
 
@@ -31,7 +33,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/.cache/bazel
-          key: bazel-docs-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock') }}
+          key: bazel-docs-${{ hashFiles('.bazelversion', 'MODULE.bazel', 'MODULE.bazel.lock') }}
           restore-keys: bazel-docs-
 
       - name: Generate API docs

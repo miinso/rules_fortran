@@ -8,10 +8,11 @@ bcr_test_module:
       - ubuntu2404
       - ubuntu2404_arm64
       - debian13
-      - fedora43
+      - fedora45
       - macos
       - macos_arm64
       - windows
+    # 10.* takes the candidates too. 10.x once 10.0.0 is out, with ci.yaml
     bazel: [8.x, 9.x, 10.*]
   tasks:
     run_smoke:
