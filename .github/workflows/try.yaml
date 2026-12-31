@@ -1,0 +1,29 @@
+name: try distros
+on:
+  push:
+    branches: [try/distros]
+permissions:
+  contents: read
+jobs:
+  smoke:
+    name: ${{ matrix.image }} / ${{ matrix.bazel }}
+    runs-on: ubuntu-latest
+    container: gcr.io/bazel-public/${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [fedora45-java25, fedora43-java25, debian13]
+        bazel: [8.x, 9.x, '10.*']
+    steps:
+      - uses: actions/checkout@v7
+      - name: smoke
+        shell: bash
+        env:
+          USE_BAZEL_VERSION: ${{ matrix.bazel }}
+          HOME: /root
+        run: |
+          cat /etc/os-release | head -2; gcc --version | head -1; ld --version | head -1; which bazel bazelisk || true
+          curl -fsSL -o /usr/local/bin/bazelisk https://github.com/bazelbuild/bazelisk/releases/latest/download/bazelisk-linux-amd64
+          chmod +x /usr/local/bin/bazelisk
+          cd e2e/smoke
+          bazelisk test --test_output=errors //...
