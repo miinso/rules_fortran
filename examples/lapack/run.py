@@ -73,6 +73,7 @@ in_words = re.compile(
     r'|fail the threshold|inconsistent|Bits of error|FAILED|input errors|do not match|not in Schur form'
     # a program goes on after a line of its input that it does not know
     r'|Unrecognized path name|Invalid (input|integer) value|Invalid type request|Not enough matrix types'
+    r'|Invalid input +for|[A-Z]{3} (driver )?routines were not tested'
     # the balance tests give numbers and no verdict
     r'|(info is not (0|zero)|ILO or IHI (is )?wrong) *= *[1-9]'
 )

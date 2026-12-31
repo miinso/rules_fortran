@@ -21,7 +21,7 @@ options, Bazel only builds what you actually depend on. Just reference the
 precision target you need - unused precisions won't be compiled.
 """
 
-load("@rules_fortran//fortran:defs.bzl", "fortran_binary", "fortran_library", "fortran_test")
+load("@rules_fortran//fortran:defs.bzl", "fortran_binary", "fortran_library")
 
 # Auxiliary BLAS routines (required by all precisions)
 ALLBLAS_SRCS = [
@@ -349,36 +349,33 @@ fortran_library(
 )
 
 # Test binaries (Level 1)
-fortran_test(
+# they exit with 0 whatever they find, so run.py of the examples judges them
+fortran_binary(
     name = "sblat1",
-    size = "small",
     srcs = ["TESTING/sblat1.f"],
     copts = BLAS_COPTS,
     visibility = ["//visibility:public"],
     deps = [":single"],
 )
 
-fortran_test(
+fortran_binary(
     name = "dblat1",
-    size = "small",
     srcs = ["TESTING/dblat1.f"],
     copts = BLAS_COPTS,
     visibility = ["//visibility:public"],
     deps = [":double"],
 )
 
-fortran_test(
+fortran_binary(
     name = "cblat1",
-    size = "small",
     srcs = ["TESTING/cblat1.f"],
     copts = BLAS_COPTS,
     visibility = ["//visibility:public"],
     deps = [":complex"],
 )
 
-fortran_test(
+fortran_binary(
     name = "zblat1",
-    size = "small",
     srcs = ["TESTING/zblat1.f"],
     copts = BLAS_COPTS,
     visibility = ["//visibility:public"],

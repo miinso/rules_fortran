@@ -74,6 +74,9 @@ class RunTest(unittest.TestCase):
             "DDRGES: S not in Schur form at eigenvalue      2.",
             "XYZ:  Unrecognized path name",
             "*** Invalid integer value in column  3 of input line:",
+            "*** Invalid input  for GLM:  M =      6, P =      0, N =      5;",
+            "SGE routines were not tested",
+            "SLS driver routines were not tested",
             "*** Not enough matrix types on input line",
             "*** Invalid type request for SGE, type    99: must satisfy  1 <= type <=  11",
             "info is not zero = 2",
@@ -83,6 +86,14 @@ class RunTest(unittest.TestCase):
                 passed, log = judge(PASSED, line, END)
                 self.assertFalse(passed, log)
                 self.assertIn("ERROR: " + line, log)
+
+    # Scenario: the last line of an input is not a skipped routine
+    # Given a program that reads a blank line of its input, and says so with no name
+    # When the runner reads the output
+    # Then the test passes
+    def test_blank_line_of_input(self):
+        passed, log = judge(PASSED, "    routines were not tested", END)
+        self.assertTrue(passed, log)
 
     # Scenario: a program that tests nothing does not pass
     # Given a program that comes to its last line without a count of tests

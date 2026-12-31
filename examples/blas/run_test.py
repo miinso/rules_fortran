@@ -51,6 +51,27 @@ class RunTest(unittest.TestCase):
         self.assertFalse(passed, log)
         self.assertIn("ERROR: exit code 3", log)
 
+    # Scenario: a program that dies at once says so
+    # Given a program that stops before it opens the file of its results
+    # And the file of an older run in the same folder
+    # When the runner looks for the results
+    # Then the test fails, and the log has the exit code and nothing of the older run
+    def test_dies_at_once(self):
+        script = "'results.out'\nimport os\nos._exit(3)\n"
+        for old in (None, PASSED + "\n" + END):
+            with self.subTest(old=old), tempfile.TemporaryDirectory() as tmp:
+                with open(os.path.join(tmp, "input"), "w") as f:
+                    f.write(script)
+                if old:
+                    with open(os.path.join(tmp, "results.out"), "w") as f:
+                        f.write(old)
+                done = subprocess.run(
+                    [sys.executable, RUN, sys.executable, "input"], cwd=tmp, capture_output=True, text=True
+                )
+                self.assertEqual(done.returncode, 1, done.stderr)
+                self.assertIn("ERROR: exit code 3", done.stdout)
+                self.assertNotIn("SGEMV", done.stdout)
+
     # Scenario: a program that ends early does not pass
     # Given a program that ends without an error, and without its last line
     # When the runner reads the results
@@ -61,13 +82,14 @@ class RunTest(unittest.TestCase):
         self.assertIn("ERROR: the program did not finish", log)
 
     # Scenario: a failure fails the test
-    # Given a program that writes a failed call, or a ratio over its limit
+    # Given a program that writes a failed call, a ratio over its limit, or a routine that it left out
     # When the runner reads the results
     # Then the test fails, and the log has that line as an error
     def test_failures(self):
         for line in (
             " ******* SGEMV  FAILED ON CALL NUMBER:",
             " SGEMV  COMPLETED THE COMPUTATIONAL TESTS ( 3461 CALLS) ******* BUT WITH MAXIMUM TEST RATIO   17.20 - SUSPECT *******",
+            " SGEMV  WAS NOT TESTED",
         ):
             with self.subTest(line=line):
                 passed, log = judge(PASSED, line, END)
@@ -86,14 +108,14 @@ class RunTest(unittest.TestCase):
     # Given a program of level 1 that ends without an error
     # And prints FAIL for a part, with or without a PASS below it
     # When the runner reads the output
-    # Then the test fails, and the log has the count of parts that passed
+    # Then the test fails, and the log does not say that all parts passed
     def test_level_1_failure(self):
-        for lines, count in (((PART, PART_FAILED), "1 of 2"), ((PART, PART_FAILED, PART_PASSED), "2 of 2")):
+        for lines in ((PART, PART_FAILED), (PART, PART_FAILED, PART_PASSED)):
             with self.subTest(lines=lines):
                 passed, log = judge_level_1(PART, PART_PASSED, *lines)
                 self.assertFalse(passed, log)
                 self.assertIn("ERROR: FAIL", log)
-                self.assertIn(count + " parts passed", log)
+                self.assertNotIn("2 of 2 parts passed", log)
 
     # Scenario: a program of level 1 that stops early does not pass
     # Given a program of level 1 that dies, prints nothing, or leaves a part without a result
