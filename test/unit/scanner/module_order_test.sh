@@ -168,27 +168,6 @@ case "$out" in
   *) fail "mark: message was: $out" ;;
 esac
 
-# Scenario: sources that include one module file
-# Given a.f90, b.f90 and c.f90, which include the file of module shk
-# And u.f90, listed after a.f90, and v.f90, listed last, which use shk
-# When the scanner runs
-# Then u.f90 and v.f90 come after a.f90, the first source with the module
-# And each source that writes shk.mod again starts once the last one that wrote or read it ended
-# And v.f90 starts once c.f90, the last source that writes it, ended
-mkdir -p twice
-printf 'module shk\nend module\n' > twice/shk.inc
-for m in a b c; do printf "include 'shk.inc'\nmodule $m\nend module\n" > "twice/$m.f90"; done
-for m in u v; do printf "module $m\n  use shk\nend module\n" > "twice/$m.f90"; done
-params twice "file twice/shk.inc" "src twice/a.f90" "src twice/u.f90" "src twice/b.f90" "src twice/c.f90" "src twice/v.f90"
-"$scanner" twice/params || fail "twice: scanner failed"
-expected=$(printf '%s\n' \
-  "src twice/a.f90" "module shk" "module a" \
-  "src twice/u.f90" "after 0" "module u" \
-  "src twice/b.f90" "ended 0" "ended 1" "module shk" "module b" \
-  "src twice/c.f90" "ended 2" "module shk" "module c" \
-  "src twice/v.f90" "after 0" "ended 3" "module v")
-[ "$(cat twice/order)" = "$expected" ] || fail "twice: order was $(cat twice/order)"
-
 # Scenario: a fixed-form statement right before a header
 # Given a fixed-form text with `module dup` as the last statement before a header's marker
 # And a second source that defines module dup
@@ -289,7 +268,7 @@ esac
 # Given a text with an INCLUDE line, which the compiler leaves in its -E output
 # And the included file has a use after a comment that ends in a backslash
 # When the scanner runs
-# Then it reads the use, as no preprocessor joins the lines of that file
+# Then it reads the use, as a comment does not go on in the next line
 mkdir -p slash
 printf '! a path: C:\\dir\\\nuse zed\n' > slash/u.inc
 printf '# 1 "slash/a.F90"\nmodule a\n  include "u.inc"\nend module\n' > slash/a.txt

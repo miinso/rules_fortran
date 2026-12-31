@@ -353,6 +353,10 @@ def _test_preprocessed_source_is_preprocessed_for_the_order_impl(env, target):
         [arg for arg in argv if _is_module_dir_flag(arg)],
         expr = "module dirs that the preprocess would wait for",
     ).has_size(0)
+    env.expect.that_collection(
+        [f.path for f in preprocesses[0].inputs.to_list() if f.is_directory],
+        expr = "module dirs in the inputs of the preprocess",
+    ).has_size(0)
 
     orders = [a for a in actions if a.mnemonic == "FortranModuleOrder"]
     env.expect.that_collection(orders, expr = "order actions").has_size(1)
@@ -385,19 +389,28 @@ def _test_cpp_copt_preprocesses_every_source_for_the_order_impl(env, target):
     ).has_size(2)
 
 # Scenario: -P in copts does not reach the preprocess action
-# Given a library with copts = ["-P", "-Wp,-P"], one .F90 source and one .f90 source
+# Given a library with one .F90 source and one .f90 source, and -P in copts in each way that the compiler takes it
+# And other flags for the preprocessor next to it
 # When Bazel analyzes the library
-# Then the compile of the .F90 source has both
-# And its preprocess action has neither, as they leave out the line markers that the scanner reads
+# Then the compile of the .F90 source has the copts as they are
+# And its preprocess action has the other flags and no -P, which leaves out the line markers that the scanner reads
+_P_COPTS = [
+    "-P",
+    "-Wp,-P",
+    "-Wp,-DONE,-P,-DTWO",
+    "-Xpreprocessor",
+    "-DTHREE",
+    "-Xpreprocessor",
+    "-P",
+    "-O1",
+]
+
 def _test_preprocess_action_keeps_line_markers(name):
     util.helper_target(
         fortran_library,
         name = name + "_lib",
         srcs = ["simple.F90", "simple_regular.f90"],
-        copts = [
-            "-P",
-            "-Wp,-P",
-        ],
+        copts = _P_COPTS,
     )
     analysis_test(
         name = name,
@@ -406,10 +419,17 @@ def _test_preprocess_action_keeps_line_markers(name):
     )
 
 def _test_preprocess_action_keeps_line_markers_impl(env, target):
-    _argv_of_compile_of(env, target, "simple.F90").contains_at_least(["-P", "-Wp,-P"])
-    argv = env.expect.that_target(target).action_named("FortranPreprocess").argv()
-    argv.not_contains("-P")
-    argv.not_contains("-Wp,-P")
+    _argv_of_compile_of(env, target, "simple.F90").contains_at_least(_P_COPTS).in_order()
+    preprocess = [a for a in target[TestingAspectInfo].actions if a.mnemonic == "FortranPreprocess"][0]
+    env.expect.that_collection(
+        [arg for arg in preprocess.argv if "-P" in arg.split(",")],
+        expr = "args of the preprocess with -P",
+    ).has_size(0)
+    copts = ["-Wp,-DONE,-DTWO", "-Xpreprocessor", "-DTHREE", "-O1"]
+    env.expect.that_collection(
+        [arg for arg in preprocess.argv if arg in copts],
+        expr = "copts of the preprocess",
+    ).contains_exactly(copts).in_order()
 
 # Scenario: a library with nothing to preprocess, or with one source, gets no preprocess action
 # Given a library of two .f90 sources, and a library of one .F90 source

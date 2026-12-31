@@ -10,12 +10,17 @@
  *   <module dir>. the dirs file names the other dirs in which the compiler finds
  *   modules, one per line: they can be too many for a command line on windows.
  *
- * a source starts once every source it comes after is done, and every earlier one
- * that must not run at the same time has ended, failed or not. a source that
+ * a source starts once every source it comes after is done. a source that
  * fails gets another try when others finished since it started and nothing else
  * can run: the scanner may have missed a `use` of one of them. what the
  * compiler printed comes out at the end, in the order of the order file, so
  * the same build prints the same text.
+ *
+ * two sources can write one module file: both include a file with that module.
+ * gfortran writes <name>.mod0 and renames it, so they never run at the same time,
+ * nor does one of them with a source that reads the file. they run in the order
+ * of the order file. when one fails, the later ones still run, one at a time and
+ * after all the rest: the failed one may need a module of theirs.
  *
  * another dir can hold a module of the same name as one of this target: a target
  * may replace a module of a dep. a missed `use` would then read either one,
@@ -42,15 +47,12 @@ extern char** environ;
 enum { WAITING, RUNNING, DONE, FAILED };
 
 typedef struct {
-    size_t source; /* an earlier one */
-    int failed_too; /* that it ended is enough, failed or not */
-} edge;
-
-typedef struct {
     char* path;
-    char* log; /* file that takes what the compiler prints */
-    edge* waits;
-    size_t n_waits;
+    char* log;     /* file that takes what the compiler prints */
+    size_t* after; /* sources to wait for */
+    size_t n_after;
+    size_t* behind; /* and those to wait for in its turn */
+    size_t n_behind;
     size_t done_at_start; /* how many sources were done when it started */
     int state;
     int early; /* runs before the ones that are not */
@@ -103,6 +105,17 @@ static char* read_all(const char* path) {
     return text;
 }
 
+static void add(size_t** list, size_t* n, size_t value) {
+    *list = (size_t*)grow(*list, (*n + 1) * sizeof(size_t));
+    (*list)[(*n)++] = value;
+}
+
+static int has(const size_t* list, size_t n, size_t value) {
+    while (n-- > 0)
+        if (list[n] == value) return 1;
+    return 0;
+}
+
 static void read_order(const char* path, const char* module_dir) {
     char *line = read_all(path), *end;
     char name[32];
@@ -120,13 +133,10 @@ static void read_order(const char* path, const char* module_dir) {
             sprintf(name, "/%lu.log", (unsigned long)n_sources);
             s->log = join(module_dir, name, "");
             n_sources++;
-        } else if (strncmp(line, "after ", 6) == 0 || strncmp(line, "ended ", 6) == 0) {
+        } else if (strncmp(line, "after ", 6) == 0) {
             size_t dep = (size_t)strtoul(line + 6, NULL, 10);
             if (dep + 1 >= n_sources) die("a source comes after a later one in ", path);
-            s = &sources[n_sources - 1];
-            s->waits = (edge*)grow(s->waits, (s->n_waits + 1) * sizeof(edge));
-            s->waits[s->n_waits].source = dep;
-            s->waits[s->n_waits++].failed_too = line[0] == 'e';
+            add(&sources[n_sources - 1].after, &sources[n_sources - 1].n_after, dep);
         } else if (strncmp(line, "module ", 7) == 0) {
             if (n_sources == 0) die("a module without a source in ", path);
             modules = (module*)grow(modules, (n_modules + 1) * sizeof(module));
@@ -137,6 +147,29 @@ static void read_order(const char* path, const char* module_dir) {
             die("unknown line in the order file: ", line);
         }
     }
+}
+
+/* the later one waits for the earlier one, unless it runs out of turn */
+static void keep_in_order(size_t a, size_t b) {
+    source* s = &sources[a > b ? a : b];
+    size_t earlier = a > b ? b : a;
+    if (a != b && !has(s->behind, s->n_behind, earlier)) add(&s->behind, &s->n_behind, earlier);
+}
+
+/* the sources that write one module file, and the ones that read it */
+static void order_writers(void) {
+    size_t i, k, reader;
+    for (i = 0; i < n_modules; i++)
+        for (k = 0; k < i; k++) {
+            size_t a = modules[k].owner, b = modules[i].owner;
+            if (a == b || strcmp(modules[k].name, modules[i].name) != 0) continue;
+            keep_in_order(a, b);
+            for (reader = 0; reader < n_sources; reader++) {
+                const source* s = &sources[reader];
+                if (has(s->after, s->n_after, a)) keep_in_order(reader, b);
+                if (has(s->after, s->n_after, b)) keep_in_order(reader, a);
+            }
+        }
 }
 
 /* marks the sources of the modules that another dir has too */
@@ -164,7 +197,8 @@ static void mark_needs_of_early(void) {
     size_t k, i;
     for (k = n_sources; k-- > 0;) {
         if (!sources[k].early) continue;
-        for (i = 0; i < sources[k].n_waits; i++) sources[sources[k].waits[i].source].early = 1;
+        for (i = 0; i < sources[k].n_after; i++) sources[sources[k].after[i]].early = 1;
+        for (i = 0; i < sources[k].n_behind; i++) sources[sources[k].behind[i]].early = 1;
     }
 }
 
@@ -319,13 +353,14 @@ static int removed(const char* path) { return remove(path) == 0; }
 
 /* ---- the pass ---- */
 
-static int can_start(const source* s) {
+/* out of turn: nothing else runs, and an earlier writer of the same file failed */
+static int can_start(const source* s, int out_of_turn) {
     size_t k;
     if (s->state != WAITING) return 0;
-    for (k = 0; k < s->n_waits; k++) {
-        int state = sources[s->waits[k].source].state;
-        if (state != DONE && !(state == FAILED && s->waits[k].failed_too)) return 0;
-    }
+    for (k = 0; k < s->n_after; k++)
+        if (sources[s->after[k]].state != DONE) return 0;
+    for (k = 0; k < s->n_behind; k++)
+        if (sources[s->behind[k]].state != DONE && !out_of_turn) return 0;
     return 1;
 }
 
@@ -350,7 +385,7 @@ int main(int argc, char** argv) {
     process running[MAX_JOBS];
     size_t owner[MAX_JOBS]; /* running process -> its source */
     size_t n_running = 0, jobs, k;
-    int dash = 5, again = 1, early = 1;
+    int dash = 5, early = 1, out_of_turn = 0;
 
     if (dash + 1 >= argc || strcmp(argv[dash], "--") != 0)
         die("usage: module_pass <order file> <module dir> <jobs> <dirs file> -- <compiler> [<arg>...]", "");
@@ -360,6 +395,7 @@ int main(int argc, char** argv) {
     if (jobs > cores()) jobs = cores();
     if (jobs > MAX_JOBS) jobs = MAX_JOBS;
     if (jobs < 1) jobs = 1;
+    order_writers();
     mark_early(argv[4]);
     mark_needs_of_early();
 
@@ -367,10 +403,11 @@ int main(int argc, char** argv) {
      * NULL that ends it, one slot further back: argv[dash] is free */
     memmove(argv + dash, argv + dash + 1, (size_t)(argc - dash - 1) * sizeof(char*));
 
-    while (again) {
-        for (k = 0; k < n_sources && n_running < (early ? 1 : jobs); k++) {
+    for (;;) {
+        int again = 0;
+        for (k = 0; k < n_sources && n_running < (early || out_of_turn ? 1 : jobs); k++) {
             source* s = &sources[k];
-            if (!can_start(s) || (early && !s->early)) continue;
+            if (!can_start(s, out_of_turn) || (early && !s->early)) continue;
             argv[argc - 1] = s->path;
             s->state = RUNNING;
             s->done_at_start = n_done;
@@ -385,18 +422,21 @@ int main(int argc, char** argv) {
             n_running--;
             running[which] = running[n_running];
             owner[which] = owner[n_running];
+            out_of_turn = 0;
             continue;
         }
-        if (early) { /* those are done, or none of them can start */
-            early = 0;
+        if (early) { /* those are done, or can start out of turn, or not at all */
+            early = !out_of_turn;
+            out_of_turn = !out_of_turn;
             continue;
         }
-        again = 0;
+        if (out_of_turn) break; /* nothing is left that can start */
         for (k = 0; k < n_sources; k++)
             if (sources[k].state == FAILED && sources[k].done_at_start < n_done) {
                 sources[k].state = WAITING;
                 again = 1;
             }
+        out_of_turn = !again;
     }
     print_logs();
     return n_done == n_sources ? 0 : 1;

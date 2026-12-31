@@ -149,7 +149,8 @@ def _test_toolchain_compile_settings_reach_compiler(name):
 # When Bazel analyzes the library under that toolchain
 # Then each source has a preprocess action for the module order
 # And the compile lines and the module pass have the define
-# And the preprocess actions have no -P of the toolchain, which leaves out the line markers
+# And all of them have the preprocessor flags of the toolchain
+# And only the preprocess actions lack its -P, which leaves out the line markers
 def _test_toolchain_cpp_flag_preprocesses_every_source(name):
     util.helper_target(
         fortran_library,
@@ -166,16 +167,12 @@ def _test_toolchain_cpp_flag_preprocesses_every_source(name):
 
 def _test_toolchain_cpp_flag_preprocesses_every_source_impl(env, target):
     actions = target[TestingAspectInfo].actions
-    for mnemonic in ["FortranPreprocess", "FortranCompile"]:
-        env.expect.that_collection(
-            [a for a in actions if a.mnemonic == mnemonic and "-DFROM_TARGET" in a.argv],
-            expr = mnemonic + " actions with the define",
-        ).has_size(2)
-    env.expect.that_target(target).action_named("FortranModules").argv().contains("-DFROM_TARGET")
-    env.expect.that_collection(
-        [a for a in actions if a.mnemonic == "FortranPreprocess" and "-P" in a.argv],
-        expr = "preprocess actions with -P",
-    ).has_size(0)
+    for mnemonic, n_actions in {"FortranCompile": 2, "FortranModules": 1, "FortranPreprocess": 2}.items():
+        for flag in ["-DFROM_TARGET", "-DFROM_TOOLCHAIN", "-P"]:
+            env.expect.that_collection(
+                [a for a in actions if a.mnemonic == mnemonic and flag in a.argv],
+                expr = mnemonic + " actions with " + flag,
+            ).has_size(0 if flag == "-P" and mnemonic == "FortranPreprocess" else n_actions)
 
 # Scenario: a target turns the toolchain's preprocessor flag off
 # Given a toolchain with -cpp in compiler_flags

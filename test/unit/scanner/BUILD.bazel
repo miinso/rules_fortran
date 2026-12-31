@@ -191,7 +191,6 @@ module_edges_test(
     name = "one_include_in_two_sources_test",
     edges = {
         "shared_include": {
-            "shared/b.f90": ["shared/a.f90"],
             "shared/c.f90": [
                 "shared/a.f90",
                 "shared/b.f90",
@@ -323,7 +322,7 @@ module_edges_test(
 # And a source that uses the module
 # When Bazel builds the library
 # Then it is one definition, as the compiler's text says which file each line came from
-# And the sources that write the module file do so one after the other, and the user waits for both
+# And the user comes after the first source with the module
 fortran_library(
     name = "shared_header",
     srcs = [
@@ -339,11 +338,7 @@ module_edges_test(
     name = "one_header_in_two_sources_test",
     edges = {
         "shared_header": {
-            "header/b.F": ["header/a.F90"],
-            "header/c.f90": [
-                "header/a.F90",
-                "header/b.F",
-            ],
+            "header/c.f90": ["header/a.F90"],
         },
     },
 )

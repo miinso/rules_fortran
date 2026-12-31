@@ -210,14 +210,39 @@ def _is_preprocessed(src, flags):
     """Whether the compiler preprocesses src: by its extension, or every source when flags say so."""
     return _needs_preprocessing(src) or _cpp_for_all(flags)
 
-def _add_source_flags(args, toolchain, src, flags, defines, dropped = []):
+def _with_line_markers(flags):
+    """Leaves out -P, which the compiler takes in three forms.
+
+    -P does nothing in a compile, but in a -E run it would leave out the line
+    markers that tell the scanner which file a module came from
+
+    Args:
+        flags: list of compiler flags
+
+    Returns:
+        the list without -P, -Wp,-P and -Xpreprocessor -P
+    """
+    kept = []
+    for flag in flags:
+        if flag == "-P":
+            if kept and kept[-1] == "-Xpreprocessor":
+                kept.pop()
+        elif flag.startswith("-Wp,"):
+            parts = [part for part in flag.split(",") if part != "-P"]
+            if len(parts) > 1:
+                kept.append(",".join(parts))
+        else:
+            kept.append(flag)
+    return kept
+
+def _add_source_flags(args, toolchain, src, flags, defines, line_markers = False):
     """Adds the flags that decide how the compiler reads one source.
 
     the compile of a source and the -E run for the scanner both start from
     these, so both read the source the same way. flags are the toolchain's
-    compiler flags, then the target's copts, and dropped ones are left out
+    compiler flags, then the target's copts. line_markers is for the -E run
     """
-    args.add_all([flag for flag in flags if flag not in dropped])
+    args.add_all(_with_line_markers(flags) if line_markers else flags)
 
     # Free-form or fixed-form
     if _is_free_form(src):
@@ -230,7 +255,8 @@ def _add_source_flags(args, toolchain, src, flags, defines, dropped = []):
         args.add(toolchain.preprocessor_flag)
 
         # Add toolchain-level preprocessor flags
-        args.add_all([flag for flag in toolchain.preprocessor_flags if flag not in dropped])
+        preprocessor_flags = toolchain.preprocessor_flags
+        args.add_all(_with_line_markers(preprocessor_flags) if line_markers else preprocessor_flags)
 
         # Add target-specific preprocessor defines.
         # sources that are not preprocessed get none (the compiler would ignore
@@ -261,10 +287,7 @@ def _preprocess_for_scan(ctx, toolchain, src, flags):
         src.extension,
     ))
     args = ctx.actions.args()
-
-    # -P does nothing in a compile, but here it would leave out the line markers
-    # that tell the scanner which file a module came from
-    _add_source_flags(args, toolchain, src, flags, ctx.attr.defines, dropped = ["-P", "-Wp,-P"])
+    _add_source_flags(args, toolchain, src, flags, ctx.attr.defines, line_markers = True)
     args.add_all(_include_dirs(ctx, ctx.attr.includes), format_each = "-I%s")
     args.add("-E")
     args.add(_source_arg(src))

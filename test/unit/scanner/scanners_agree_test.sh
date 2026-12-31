@@ -104,7 +104,7 @@ done
 total=$(cksum < all_records | tr -s ' \t' ' ')
 echo "records: $(wc -l < all_records | tr -d ' '), checksum: $total"
 if [ -n "${SCANNER_PRINT_RECORDS:-}" ]; then cat all_records; fi
-[ "$total" = "39064491 7207" ] || fail "the checksum of all records was $total"
+[ "$total" = "1129206050 7204" ] || fail "the checksum of all records was $total"
 
 if ((failures > 0)); then
   echo "$failures failure(s)" >&2

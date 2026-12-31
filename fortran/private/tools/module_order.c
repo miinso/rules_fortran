@@ -18,14 +18,10 @@
  *     dump <path>      testing only: writes what was read from each source
  *
  * the order file has a `src <path>` line for every source that defines a module
- * or submodule, each after the sources whose modules it uses. sources that define
- * no module are left out: nothing needs them compiled first. the lines under a
- * source belong to it. n counts the `src` lines from 0:
- *     after <n>        it uses a module of that source
- *     ended <n>        the two must not run at once: both write one module file, or
- *                      one writes it and the other reads it. that happens when two
- *                      sources include one file with a module
- *     module <name>    a module that it defines
+ * or submodule, each after the sources whose modules it uses. the lines under a
+ * source belong to it: `after <n>` for each of those sources, where n counts the
+ * `src` lines from 0, and `module <name>` for each module it defines. sources
+ * that define no module are left out: nothing needs them compiled first.
  * module_pass.c reads this file.
  *
  * this is a statement scanner, not a parser. it joins continuation lines, skips
@@ -1046,31 +1042,13 @@ static void order_sources(void) {
 
 /* ---- output ---- */
 
-static size_t* place; /* source -> its `src` line */
-static size_t* named; /* source -> the last one after it */
-
-/* a line of source s about an earlier one, unless it has one */
-static void add_wait(str* text, const char* kind, size_t s, size_t earlier) {
-    char number[32];
-    if (earlier == s || named[earlier] == s) return;
-    named[earlier] = s;
-    sprintf(number, " %lu\n", (unsigned long)place[earlier]);
-    append_z(text, kind);
-    append_z(text, number);
-}
-
 static void write_order(void) {
     str text = copy("", 0);
-    size_t names = provide_name.n, k, i, r;
-    /* per name, by its place in provides_sorted: the last source so far that wrote
-     * the .mod file, and a list of the ones that read it since */
-    size_t* writer = (size_t*)grow(NULL, (names + 1) * sizeof(size_t));
-    size_t* reader = (size_t*)grow(NULL, (names + 1) * sizeof(size_t));
-    size_t* next_reader = (size_t*)grow(NULL, (need_name.n + 1) * sizeof(size_t)); /* by need */
-    place = (size_t*)grow(NULL, srcs.n * sizeof(size_t));
-    named = (size_t*)grow(NULL, srcs.n * sizeof(size_t));
+    char number[32];
+    size_t* place = (size_t*)grow(NULL, srcs.n * sizeof(size_t)); /* source -> its `src` line */
+    size_t* named = (size_t*)grow(NULL, srcs.n * sizeof(size_t)); /* source -> the last one after it */
+    size_t k, i;
     for (k = 0; k < srcs.n; k++) named[k] = NPOS;
-    for (k = 0; k < names; k++) writer[k] = reader[k] = NPOS;
     for (k = 0; k < sorted.n; k++) {
         size_t s = sorted.v[k];
         place[s] = k;
@@ -1081,21 +1059,10 @@ static void write_order(void) {
         append_z(&text, "\n");
         for (i = first_need[s]; i < end_need[s]; i++) {
             size_t d = provider(&need_name.v[i], s);
-            if (d != NPOS) add_wait(&text, "after", s, d);
-        }
-        for (i = first_need[s]; i < end_need[s]; i++) {
-            size_t name = find_first(&provide_name, provides_sorted, need_name.v[i].s, need_name.v[i].n);
-            if (name == NPOS || provider(&need_name.v[i], s) == s) continue;
-            add_wait(&text, "ended", s, writer[name]);
-            next_reader[i] = reader[name];
-            reader[name] = i;
-        }
-        for (i = first_provide[s]; i < end_provide[s]; i++) {
-            size_t name = find_first(&provide_name, provides_sorted, provide_name.v[i].s, provide_name.v[i].n);
-            if (writer[name] != NPOS) add_wait(&text, "ended", s, writer[name]);
-            for (r = reader[name]; r != NPOS; r = next_reader[r]) add_wait(&text, "ended", s, need_owner.v[r]);
-            writer[name] = s;
-            reader[name] = NPOS;
+            if (d == NPOS || d == s || named[d] == s) continue;
+            named[d] = s;
+            sprintf(number, "after %lu\n", (unsigned long)place[d]);
+            append_z(&text, number);
         }
         for (i = first_provide[s]; i < end_provide[s]; i++) {
             /* `parent:name` is a submodule: no source can `use` it */
@@ -1107,9 +1074,6 @@ static void write_order(void) {
     }
     write_file(&order_path, &text);
     free(text.s);
-    free(writer);
-    free(reader);
-    free(next_reader);
     free(place);
     free(named);
 }
