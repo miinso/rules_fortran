@@ -5,7 +5,7 @@ Fortran -> wasm32 via emsdk + rules_fortran.
 ## build
 
 ```
-cd examples && bazel build //wasm:hello_wasm //wasm:full_wasm //wasm:omp_hello_wasm
+cd examples && bazel build --config=wasm //wasm:hello_wasm //wasm:full_wasm //wasm:omp_hello_wasm
 ```
 
 ## hello
@@ -17,7 +17,7 @@ $ node bazel-bin/wasm/hello_cc.js
 
 ## full
 
-Links against blas, lapack, and lapacke (single precision). Solves a 3x3 linear system with DGESV.
+Links against blas, lapack, and lapacke (single precision). LU factorization of a 3x3 matrix with SGETRF.
 
 ```
 $ node bazel-bin/wasm/full.js

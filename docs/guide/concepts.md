@@ -6,7 +6,7 @@ Fortran is the backbone of high-performance numerical computing -- LAPACK, BLAS,
 
 Existing approaches tend to be Linux-only, GCC-based, or shell out to a system-installed compiler. The Bazel Central Registry has open requests for BLAS and LAPACK, blocked on the lack of a Fortran ruleset that can build them from source.
 
-rules_fortran ships hermetic LLVM Flang toolchains for 5 platforms, handles module dependency ordering, and provides `CcInfo` for bidirectional C/Fortran interop.
+rules_fortran downloads a pinned LLVM Flang on 5 platforms, handles module dependency ordering, and provides `CcInfo` for bidirectional C/Fortran interop.
 
 ## Fortran vs C/C++
 
@@ -14,7 +14,7 @@ Fortran has different compilation semantics than C/C++, which affects how build 
 
 ### Module Files
 
-In C/C++, headers are textual includes processed by the preprocessor. In Fortran, `module` declarations compile to binary `.mod` files containing type signatures, interfaces, and metadata.
+In C/C++, headers are textual includes processed by the preprocessor. In Fortran, `module` declarations compile to `.mod` files containing type signatures, interfaces, and metadata.
 
 ```fortran
 module math        ! Compiles to math.mod
@@ -98,9 +98,15 @@ fortran_library(
 
 For a target with more than one source, rules_fortran reads the `module`, `submodule` and `use` statements of each source, sorts the sources, and writes all of the target's module files in one step before compiling each source on its own. That step runs the compiler on up to eight sources at a time. Continuation lines, comments and character strings are understood, in both source forms. Files pulled in with `INCLUDE` or `#include` are read as part of the including source when they are listed in `hdrs` (or `srcs`) and found next to it or in `includes`. Two sources of one target that use each other in a cycle, or that define the same module, are reported as an error; one included file that defines a module counts once, however many sources include it.
 
-A source that the compiler preprocesses (an uppercase extension such as `.F90`, or every source when `copts` turn the preprocessor on) first goes through the compiler's own preprocessor, with the target's `defines`, `copts` and `includes`, and rules_fortran reads the statements from that output. So only the active branch of an `#if` or `#ifdef` counts, a `use` or module name that a macro builds is seen, and a compiler's own macros such as `__GFORTRAN__` or `_OPENMP` decide as they do in the compile. This adds one preprocessor run per such source, cached like any other action. Other sources are read as written.
+A source that the compiler preprocesses (an uppercase extension such as `.F90`, or every source when `copts` turn the preprocessor on) first goes through the compiler's own preprocessor, with the target's `defines`, `copts` and `includes`, and rules_fortran reads the statements from that output. So only the active branch of an `#if` or `#ifdef` counts, a `use` or module name that a macro builds is seen, and a compiler's own macros such as `__GFORTRAN__` or `_OPENMP` decide as they do in the compile. This adds one preprocessor run per such source, cached like any other action.
+
+Other sources are read as written, every branch of an `#if` included. Flang obeys `#if` lines in them too, but ignores `defines` there. So a lowercase source with `#if` lines needs an uppercase extension, or `copts = ["-cpp"]` on its target.
 
 In fixed form, blanks inside a keyword or a name on one line (`MOD ULE A`) and text in Hollerith constants (`5Hx; y`) are not understood; write those statements the usual way.
+
+### Module Names
+
+A module name is global to a program. Say two libraries each define a module `utils` with a procedure of the same name, and one program links both. Then the link stops at a duplicate symbol, or it passes without a message and all callers run the code of one of the two. Give each module a name of its own.
 
 ### Prebuilt Libraries
 

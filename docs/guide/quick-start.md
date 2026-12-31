@@ -69,6 +69,16 @@ rules_fortran handles module dependency ordering automatically. When you declare
 
 ## Tests
 
+**math_test.f90**
+```fortran
+program math_test
+    use math
+    implicit none
+    if (abs(square(3.0) - 9.0) > 1e-6) error stop "square(3.0) is not 9"
+end program math_test
+```
+
+**BUILD.bazel**
 ```starlark
 load("@rules_fortran//fortran:defs.bzl", "fortran_test")
 
@@ -82,3 +92,5 @@ fortran_test(
 ```bash
 bazel test //...
 ```
+
+A test passes when the program ends with exit code 0. `error stop` and `stop 1` fail it. A program that only prints `FAIL` passes.

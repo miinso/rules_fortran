@@ -30,6 +30,8 @@ omp/
 <<< @/../examples/omp/hello_omp.f90{fortran}
 
 ```starlark
+load("@rules_fortran//fortran:defs.bzl", "fortran_test")
+
 fortran_test(
     name = "hello_omp",
     srcs = ["hello_omp.f90"],
@@ -79,6 +81,8 @@ error LNK2019: unresolved external symbol __kmpc_fork_call referenced in functio
 Fix: add the runtime to `deps`.
 
 ```starlark
+load("@rules_fortran//fortran:defs.bzl", "fortran_test")
+
 fortran_test(
     name = "hello_omp",
     srcs = ["hello_omp.f90"],

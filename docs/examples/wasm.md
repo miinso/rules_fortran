@@ -14,6 +14,10 @@ bazel_dep(name = "emsdk", version = "7.0.5")
 
 This is the version CI runs the wasm32 tests with. rules_fortran itself pins no emsdk, so another version is yours to pick.
 
+It takes Flang 21, the default. With `20.1.8` a wasm32 program does not link.
+
+`--config=wasm` below is defined in `examples/.bazelrc`. It lifts the tag filter that keeps the wasm32 targets out of a plain build. In a project of your own you do not need it.
+
 ## 3.A. Hello World
 
 ```
@@ -25,6 +29,10 @@ wasm/
 <<< @/../examples/wasm/hello.f90{fortran}
 
 ```starlark
+load("@emsdk//emscripten_toolchain:wasm_cc_binary.bzl", "wasm_cc_binary")
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+load("@rules_fortran//fortran:defs.bzl", "fortran_library")
+
 fortran_library(
     name = "hello",
     srcs = ["hello.f90"],
@@ -44,7 +52,7 @@ wasm_cc_binary(
 ```
 
 ```bash
-bazel build //wasm:hello_wasm
+bazel build --config=wasm //wasm:hello_wasm
 node bazel-bin/wasm/hello_cc.js
 ```
 
@@ -65,6 +73,9 @@ wasm/
 <<< @/../examples/wasm/full.c{c}
 
 ```starlark
+load("@emsdk//emscripten_toolchain:wasm_cc_binary.bzl", "wasm_cc_binary")
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+
 cc_binary(
     name = "full",
     srcs = ["full.c"],
@@ -83,7 +94,7 @@ wasm_cc_binary(
 ```
 
 ```bash
-bazel build //wasm:full_wasm
+bazel build --config=wasm //wasm:full_wasm
 node bazel-bin/wasm/full.js
 ```
 
@@ -107,6 +118,10 @@ wasm/
 <<< @/../examples/wasm/omp_hello.f90{fortran}
 
 ```starlark
+load("@emsdk//emscripten_toolchain:wasm_cc_binary.bzl", "wasm_cc_binary")
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+load("@rules_fortran//fortran:defs.bzl", "fortran_library")
+
 fortran_library(
     name = "omp_hello",
     srcs = ["omp_hello.f90"],
@@ -130,7 +145,7 @@ wasm_cc_binary(
 ```
 
 ```bash
-bazel build //wasm:omp_hello_wasm
+bazel build --config=wasm //wasm:omp_hello_wasm
 node bazel-bin/wasm/omp_hello_cc.js
 ```
 

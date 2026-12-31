@@ -87,7 +87,9 @@ This directory also includes the full [LAPACK test suite from Netlib](https://ww
 bazel test //lapack:all
 ```
 
-Individual tests across all precisions ([#20](https://github.com/miinso/rules_fortran/issues/20)):
+The BLAS and LAPACK build files set `-ffp-contract=off`, as upstream does for flang. Without it four to six eigenvalue tests fail on ARM64, where the compiler joins a multiply and an add into one step.
+
+Individual tests across all precisions on macOS x86_64, November 2025. Linux x86_64 had 2 numerical errors, Windows 3 and one other error ([#20](https://github.com/miinso/rules_fortran/issues/20)):
 
 ```
                         -->   LAPACK TESTING SUMMARY  <--

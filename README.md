@@ -19,14 +19,16 @@ Works with C/Fortran interop, from-source BLAS/LAPACK, and OpenMP.
 
 ## Setup
 
-Add to your `MODULE.bazel`:
+Needs Bazel 8, 9 or 10 and a C++ toolchain, see [Installation](https://miinso.github.io/rules_fortran/guide/installation). Add to your `MODULE.bazel`:
 
 ```starlark
 bazel_dep(name = "rules_fortran")
+
+# not in the Bazel Central Registry yet
 git_override(
     module_name = "rules_fortran",
     remote = "https://github.com/miinso/rules_fortran.git",
-    commit = "...",  # see releases
+    commit = "366f16ba04e0f6560b319b85db17132a273223f1",
 )
 ```
 
@@ -55,16 +57,23 @@ fortran_test(
 
 ### C interop
 
-Fortran and C targets can depend on each other directly:
+Fortran and C targets can depend on each other directly. `cc_binary` comes from `rules_cc`, so add a `bazel_dep` on it.
 
 ```starlark
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+load("@rules_fortran//fortran:defs.bzl", "fortran_library")
+
 fortran_library(name = "fortran_math", srcs = ["math.f90"])
 cc_binary(name = "app", srcs = ["main.c"], deps = [":fortran_math"])
 ```
 
 ### OpenMP
 
+Needs `libomp` in `MODULE.bazel`, see the [OpenMP page](https://miinso.github.io/rules_fortran/examples/omp).
+
 ```starlark
+load("@rules_fortran//fortran:defs.bzl", "fortran_test")
+
 fortran_test(
     name = "hello_omp",
     srcs = ["hello_omp.f90"],
@@ -75,12 +84,20 @@ fortran_test(
 
 ### WebAssembly
 
-Cross-compile to wasm32 with Emscripten:
+Cross-compile to wasm32 with Emscripten. Needs `emsdk` in `MODULE.bazel`, see the [WebAssembly page](https://miinso.github.io/rules_fortran/examples/wasm).
 
 ```starlark
+load("@emsdk//emscripten_toolchain:wasm_cc_binary.bzl", "wasm_cc_binary")
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+load("@rules_fortran//fortran:defs.bzl", "fortran_library")
+
 fortran_library(name = "hello", srcs = ["hello.f90"])
 cc_binary(name = "hello_cc", deps = [":hello"])
-wasm_cc_binary(name = "hello_wasm", cc_target = ":hello_cc")
+wasm_cc_binary(
+    name = "hello_wasm",
+    cc_target = ":hello_cc",
+    outputs = ["hello_cc.js", "hello_cc.wasm"],
+)
 ```
 
 See [examples/](https://github.com/miinso/rules_fortran/tree/master/examples) for BLAS/LAPACK, OpenMP+wasm, and more.
