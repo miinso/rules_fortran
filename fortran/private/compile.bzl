@@ -24,7 +24,7 @@ COMPILE_ATTRS = {
     "defines": attr.string_list(
         doc = "Preprocessor defines (e.g., ['_OPENMP', 'USE_MPI']). They apply to this target's " +
               "preprocessed sources only: those with an uppercase extension (.F, .F90, ...), " +
-              "or every source when copts turn the preprocessor on (-cpp).",
+              "or every source when copts or the toolchain turn the preprocessor on (-cpp).",
     ),
     "deps": attr.label_list(
         providers = [[FortranInfo], [CcInfo]],
@@ -210,14 +210,14 @@ def _is_preprocessed(src, flags):
     """Whether the compiler preprocesses src: by its extension, or every source when flags say so."""
     return _needs_preprocessing(src) or _cpp_for_all(flags)
 
-def _add_source_flags(args, toolchain, src, flags, defines):
+def _add_source_flags(args, toolchain, src, flags, defines, dropped = []):
     """Adds the flags that decide how the compiler reads one source.
 
     the compile of a source and the -E run for the scanner both start from
     these, so both read the source the same way. flags are the toolchain's
-    compiler flags, then the target's copts
+    compiler flags, then the target's copts, and dropped ones are left out
     """
-    args.add_all(flags)
+    args.add_all([flag for flag in flags if flag not in dropped])
 
     # Free-form or fixed-form
     if _is_free_form(src):
@@ -230,7 +230,7 @@ def _add_source_flags(args, toolchain, src, flags, defines):
         args.add(toolchain.preprocessor_flag)
 
         # Add toolchain-level preprocessor flags
-        args.add_all(toolchain.preprocessor_flags)
+        args.add_all([flag for flag in toolchain.preprocessor_flags if flag not in dropped])
 
         # Add target-specific preprocessor defines.
         # sources that are not preprocessed get none (the compiler would ignore
@@ -264,7 +264,7 @@ def _preprocess_for_scan(ctx, toolchain, src, flags):
 
     # -P does nothing in a compile, but here it would leave out the line markers
     # that tell the scanner which file a module came from
-    _add_source_flags(args, toolchain, src, [f for f in flags if f != "-P"], ctx.attr.defines)
+    _add_source_flags(args, toolchain, src, flags, ctx.attr.defines, dropped = ["-P", "-Wp,-P"])
     args.add_all(_include_dirs(ctx, ctx.attr.includes), format_each = "-I%s")
     args.add("-E")
     args.add(_source_arg(src))

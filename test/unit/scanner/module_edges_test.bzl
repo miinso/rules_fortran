@@ -43,8 +43,8 @@ def module_edges_test(name, edges):
     Args:
         name: name of the test
         edges: for each library of this package, by name, a dict from a source
-            to the sources it comes after, as paths in this package. a source
-            that comes after none is left out
+            to the sources it waits for, as paths in this package. a source that
+            waits for none is left out
     """
     args = ["$(rlocationpath :{}_edges)".format(name), native.package_name()]
     data = [":{}_edges".format(name), "@bazel_tools//tools/bash/runfiles"]

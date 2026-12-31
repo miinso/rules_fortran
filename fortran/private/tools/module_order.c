@@ -18,13 +18,14 @@
  *     dump <path>      testing only: writes what was read from each source
  *
  * the order file has a `src <path>` line for every source that defines a module
- * or submodule, each after the sources whose modules it uses. the lines under a
- * source belong to it: `after <n>` for each source it has to wait for, where n
- * counts the `src` lines from 0, and `module <name>` for each module it defines.
- * two sources can define one module, when both include its file: they write the
- * same .mod file, so the later one waits for the earlier one and for the sources
- * that read it. sources that define no module are left out: nothing needs them
- * compiled first.
+ * or submodule, each after the sources whose modules it uses. sources that define
+ * no module are left out: nothing needs them compiled first. the lines under a
+ * source belong to it. n counts the `src` lines from 0:
+ *     after <n>        it uses a module of that source
+ *     ended <n>        the two must not run at once: both write one module file, or
+ *                      one writes it and the other reads it. that happens when two
+ *                      sources include one file with a module
+ *     module <name>    a module that it defines
  * module_pass.c reads this file.
  *
  * this is a statement scanner, not a parser. it joins continuation lines, skips
@@ -516,6 +517,8 @@ static void include_file(size_t owner, const str* includer, const char* name, si
     }
     free(candidate.s);
     if (near_includer) {
+        /* the template that a tool made the source from is no input */
+        if (!is_declared(includer)) includer = &srcs.v[owner];
         candidate = joined(includer->s, dirname_length(includer), name, nn);
         if (is_declared(&candidate)) {
             scan_once(owner, &candidate, fixed, preprocessed, depth);
@@ -553,10 +556,8 @@ static void directive(size_t owner, const str* path, const str* line, int fixed,
 }
 
 /* a line marker of a compiler's -E output: `# 3 "file"`, `#line 3 "file"` or
- * `#line "file" 3`. sets the file that the lines after it came from. a file that
- * is no input is the template that a tool made the source from: its lines count
- * as lines of the source */
-static int line_marker(size_t owner, const str* line, str* file) {
+ * `#line "file" 3`. sets the file that the lines after it came from */
+static int line_marker(const str* line, str* file) {
     const char* text;
     size_t hash = find_char(line->s, line->n, '#', 0);
     size_t tn = after(line->s, line->n, hash + 1, &text), open, close, k;
@@ -574,11 +575,7 @@ static int line_marker(size_t owner, const str* line, str* file) {
         append(&name, text + k, 1);
     }
     path = normalized(name.s, name.n);
-    if (is_declared(&path)) {
-        set(file, path.s, path.n);
-    } else {
-        set(file, srcs.v[owner].s, srcs.v[owner].n);
-    }
+    set(file, path.s, path.n);
     free(name.s);
     free(path.s);
     return 1;
@@ -855,7 +852,7 @@ static void scan_file(size_t owner, const str* path, int fixed_form, int preproc
             in_directive = ends_in_backslash(&line);
             if (!cooked) {
                 directive(owner, path, &line, fixed, preprocessed, depth);
-            } else if (line_marker(owner, &line, &origin)) {
+            } else if (line_marker(&line, &origin)) {
                 path = &origin;
             }
             continue;
@@ -1052,12 +1049,13 @@ static void order_sources(void) {
 static size_t* place; /* source -> its `src` line */
 static size_t* named; /* source -> the last one after it */
 
-/* an `after` line for source s, unless it has the same one */
-static void add_after(str* text, size_t s, size_t earlier) {
+/* a line of source s about an earlier one, unless it has one */
+static void add_wait(str* text, const char* kind, size_t s, size_t earlier) {
     char number[32];
     if (earlier == s || named[earlier] == s) return;
     named[earlier] = s;
-    sprintf(number, "after %lu\n", (unsigned long)place[earlier]);
+    sprintf(number, " %lu\n", (unsigned long)place[earlier]);
+    append_z(text, kind);
     append_z(text, number);
 }
 
@@ -1082,17 +1080,20 @@ static void write_order(void) {
         append(&text, srcs.v[s].s, srcs.v[s].n);
         append_z(&text, "\n");
         for (i = first_need[s]; i < end_need[s]; i++) {
-            size_t d = provider(&need_name.v[i], s), name;
-            if (d == NPOS || d == s) continue;
-            name = find_first(&provide_name, provides_sorted, need_name.v[i].s, need_name.v[i].n);
-            add_after(&text, s, writer[name]);
+            size_t d = provider(&need_name.v[i], s);
+            if (d != NPOS) add_wait(&text, "after", s, d);
+        }
+        for (i = first_need[s]; i < end_need[s]; i++) {
+            size_t name = find_first(&provide_name, provides_sorted, need_name.v[i].s, need_name.v[i].n);
+            if (name == NPOS || provider(&need_name.v[i], s) == s) continue;
+            add_wait(&text, "ended", s, writer[name]);
             next_reader[i] = reader[name];
             reader[name] = i;
         }
         for (i = first_provide[s]; i < end_provide[s]; i++) {
             size_t name = find_first(&provide_name, provides_sorted, provide_name.v[i].s, provide_name.v[i].n);
-            if (writer[name] != NPOS) add_after(&text, s, writer[name]);
-            for (r = reader[name]; r != NPOS; r = next_reader[r]) add_after(&text, s, need_owner.v[r]);
+            if (writer[name] != NPOS) add_wait(&text, "ended", s, writer[name]);
+            for (r = reader[name]; r != NPOS; r = next_reader[r]) add_wait(&text, "ended", s, need_owner.v[r]);
             writer[name] = s;
             reader[name] = NPOS;
         }
@@ -1152,7 +1153,9 @@ int main(int argc, char** argv) {
         first_need[i] = need_name.n;
         for (k = 0; k < included.n; k++) free(included.v[k].s);
         included.n = 0;
-        scan_file(i, &srcs.v[i], is_fixed_form(&srcs.v[i]), cpp_everywhere || is_preprocessed(&srcs.v[i]), 0);
+        /* the compiler has joined the backslash lines of a text already */
+        scan_file(i, &srcs.v[i], is_fixed_form(&srcs.v[i]),
+                  texts.v[i].n == 0 && (cpp_everywhere || is_preprocessed(&srcs.v[i])), 0);
         end_provide[i] = provide_name.n;
         end_need[i] = need_name.n;
     }

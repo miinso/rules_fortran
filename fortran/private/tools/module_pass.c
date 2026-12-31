@@ -10,7 +10,8 @@
  *   <module dir>. the dirs file names the other dirs in which the compiler finds
  *   modules, one per line: they can be too many for a command line on windows.
  *
- * a source starts once every source it comes after is done. a source that
+ * a source starts once every source it comes after is done, and every earlier one
+ * that must not run at the same time has ended, failed or not. a source that
  * fails gets another try when others finished since it started and nothing else
  * can run: the scanner may have missed a `use` of one of them. what the
  * compiler printed comes out at the end, in the order of the order file, so
@@ -19,7 +20,7 @@
  * another dir can hold a module of the same name as one of this target: a target
  * may replace a module of a dep. a missed `use` would then read either one,
  * depending on timing. so the sources of such modules run first, with all that
- * they come after, and one at a time. */
+ * they wait for, and one at a time. */
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -41,10 +42,15 @@ extern char** environ;
 enum { WAITING, RUNNING, DONE, FAILED };
 
 typedef struct {
+    size_t source; /* an earlier one */
+    int failed_too; /* that it ended is enough, failed or not */
+} edge;
+
+typedef struct {
     char* path;
-    char* log;     /* file that takes what the compiler prints */
-    size_t* after; /* sources to wait for */
-    size_t n_after;
+    char* log; /* file that takes what the compiler prints */
+    edge* waits;
+    size_t n_waits;
     size_t done_at_start; /* how many sources were done when it started */
     int state;
     int early; /* runs before the ones that are not */
@@ -114,12 +120,13 @@ static void read_order(const char* path, const char* module_dir) {
             sprintf(name, "/%lu.log", (unsigned long)n_sources);
             s->log = join(module_dir, name, "");
             n_sources++;
-        } else if (strncmp(line, "after ", 6) == 0) {
+        } else if (strncmp(line, "after ", 6) == 0 || strncmp(line, "ended ", 6) == 0) {
             size_t dep = (size_t)strtoul(line + 6, NULL, 10);
             if (dep + 1 >= n_sources) die("a source comes after a later one in ", path);
             s = &sources[n_sources - 1];
-            s->after = (size_t*)grow(s->after, (s->n_after + 1) * sizeof(size_t));
-            s->after[s->n_after++] = dep;
+            s->waits = (edge*)grow(s->waits, (s->n_waits + 1) * sizeof(edge));
+            s->waits[s->n_waits].source = dep;
+            s->waits[s->n_waits++].failed_too = line[0] == 'e';
         } else if (strncmp(line, "module ", 7) == 0) {
             if (n_sources == 0) die("a module without a source in ", path);
             modules = (module*)grow(modules, (n_modules + 1) * sizeof(module));
@@ -152,12 +159,12 @@ static void mark_early(const char* dirs_file) {
     }
 }
 
-/* and what those come after: always further up in the order file */
+/* and what those wait for: always further up in the order file */
 static void mark_needs_of_early(void) {
     size_t k, i;
     for (k = n_sources; k-- > 0;) {
         if (!sources[k].early) continue;
-        for (i = 0; i < sources[k].n_after; i++) sources[sources[k].after[i]].early = 1;
+        for (i = 0; i < sources[k].n_waits; i++) sources[sources[k].waits[i].source].early = 1;
     }
 }
 
@@ -315,8 +322,10 @@ static int removed(const char* path) { return remove(path) == 0; }
 static int can_start(const source* s) {
     size_t k;
     if (s->state != WAITING) return 0;
-    for (k = 0; k < s->n_after; k++)
-        if (sources[s->after[k]].state != DONE) return 0;
+    for (k = 0; k < s->n_waits; k++) {
+        int state = sources[s->waits[k].source].state;
+        if (state != DONE && !(state == FAILED && s->waits[k].failed_too)) return 0;
+    }
     return 1;
 }
 

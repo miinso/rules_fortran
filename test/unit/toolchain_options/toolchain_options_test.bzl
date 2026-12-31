@@ -31,6 +31,10 @@ def _fixtures():
         compiler = "fake_tool.sh",
         compiler_flags = ["-cpp"],
         linker = "fake_tool.sh",
+        preprocessor_flags = [
+            "-DFROM_TOOLCHAIN",
+            "-P",
+        ],
     )
     util.helper_target(
         native.toolchain,
@@ -145,6 +149,7 @@ def _test_toolchain_compile_settings_reach_compiler(name):
 # When Bazel analyzes the library under that toolchain
 # Then each source has a preprocess action for the module order
 # And the compile lines and the module pass have the define
+# And the preprocess actions have no -P of the toolchain, which leaves out the line markers
 def _test_toolchain_cpp_flag_preprocesses_every_source(name):
     util.helper_target(
         fortran_library,
@@ -167,6 +172,10 @@ def _test_toolchain_cpp_flag_preprocesses_every_source_impl(env, target):
             expr = mnemonic + " actions with the define",
         ).has_size(2)
     env.expect.that_target(target).action_named("FortranModules").argv().contains("-DFROM_TARGET")
+    env.expect.that_collection(
+        [a for a in actions if a.mnemonic == "FortranPreprocess" and "-P" in a.argv],
+        expr = "preprocess actions with -P",
+    ).has_size(0)
 
 # Scenario: a target turns the toolchain's preprocessor flag off
 # Given a toolchain with -cpp in compiler_flags

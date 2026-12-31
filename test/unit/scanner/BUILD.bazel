@@ -323,7 +323,7 @@ module_edges_test(
 # And a source that uses the module
 # When Bazel builds the library
 # Then it is one definition, as the compiler's text says which file each line came from
-# And the sources that write the module file do so one after the other, and the user comes last
+# And the sources that write the module file do so one after the other, and the user waits for both
 fortran_library(
     name = "shared_header",
     srcs = [
@@ -340,7 +340,10 @@ module_edges_test(
     edges = {
         "shared_header": {
             "header/b.F": ["header/a.F90"],
-            "header/c.f90": ["header/b.F"],
+            "header/c.f90": [
+                "header/a.F90",
+                "header/b.F",
+            ],
         },
     },
 )

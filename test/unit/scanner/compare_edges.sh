@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Copyright 2025-2026 Minseo Park and contributors
 # SPDX-License-Identifier: Apache-2.0
-# compares the `after` lines of order files with the edges that a test expects
+# compares the `after` and `ended` lines of order files with the edges that a test expects
 # usage: compare_edges.sh <edges file> <package> <library>=<order file>...
 set -uo pipefail
 
@@ -33,7 +33,7 @@ for pair in "$@"; do
   while IFS= read -r line; do
     case "$line" in
       "src "*) sources+=("${line#*"$package"/}") ;;
-      "after "*) actual+="$library: ${sources[${#sources[@]} - 1]} after ${sources[${line#after }]}"$'\n' ;;
+      "after "* | "ended "*) actual+="$library: ${sources[${#sources[@]} - 1]} after ${sources[${line#* }]}"$'\n' ;;
     esac
   done < "$order"
 done

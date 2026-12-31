@@ -112,6 +112,16 @@ printf '%s\n' "src replaced/user" "module user" "src replaced/base" "module base
 run replaced 8 replaced/other replaced/dep || fail "replaced: failed: $(cat replaced/log)"
 [ "$(cat replaced/out/user.mod)" = own ] || fail "replaced: the user read the module of the dep"
 
+# Scenario: a replaced module whose source waits for another one to end
+# Given the source in front and the dep above, and a source of fluxes that starts once another one ended
+# When the pass runs with up to 8 at a time
+# Then the source in front finds the fluxes of the target
+printf 'sleep 1; echo > "$out/fluxes.mod"\n' > replaced/again
+printf '%s\n' "src replaced/user" "module user" "src replaced/base" "module base" \
+  "src replaced/again" "ended 1" "module fluxes" > replaced/order
+run replaced 8 replaced/dep || fail "replaced: failed: $(cat replaced/log)"
+[ "$(cat replaced/out/user.mod)" = own ] || fail "replaced: the user did not wait for the end of the first writer"
+
 # Scenario: a replaced module does not hold up the rest
 # Given the two sources above that need each other to run
 # And a third source, whose module the dep has too
@@ -123,6 +133,31 @@ printf '%s\n' "src both/c" "module fluxes" >> both/order
 if [ "$cores" -gt 1 ]; then
   run both 2 replaced/dep || fail "both: did not run at once next to a replaced module: $(cat both/log)"
 fi
+
+# Scenario: two sources that write one module file
+# Given two sources that write one file, each of which leaves a note when the other one runs
+# And an order file in which the second one starts once the first one ended
+# When the pass runs with up to 2 at a time
+# Then it succeeds, and no source left a note
+mkdir -p shared
+for k in a b; do
+  printf 'mkdir shared/lock 2> /dev/null || echo > shared/note; sleep 0.3; rmdir shared/lock 2> /dev/null; echo %s > "$out/same.mod"\n' "$k" > "shared/$k"
+done
+printf '%s\n' "src shared/a" "module same" "src shared/b" "ended 0" "module same" "module b" > shared/order
+run shared 2 || fail "shared: failed: $(cat shared/log)"
+[ ! -e shared/note ] || fail "shared: both wrote the module at once"
+
+# Scenario: a source that only waits for a failed one to end
+# Given a source that needs a module of the second one, and an order file that does not say so
+# And the second one starts once the first one ended
+# When the pass runs with up to 2 at a time
+# Then it succeeds: the second one runs after the failure, and the first one gets another try
+mkdir -p freed
+printf 'need b; echo > "$out/a.mod"\n' > freed/a
+printf 'echo > "$out/b.mod"\n' > freed/b
+printf '%s\n' "src freed/a" "module a" "src freed/b" "ended 0" "module b" > freed/order
+run freed 2 || fail "freed: failed: $(cat freed/log)"
+[ "$(ls freed/out | tr '\n' ' ')" = "a.mod b.mod " ] || fail "freed: wrote $(ls freed/out)"
 
 # Scenario: a use that the scanner missed
 # Given a source that needs a module of a later source, which takes a second

@@ -170,22 +170,23 @@ esac
 
 # Scenario: sources that include one module file
 # Given a.f90, b.f90 and c.f90, which include the file of module shk
-# And u.f90, listed after a.f90, which uses shk
+# And u.f90, listed after a.f90, and v.f90, listed last, which use shk
 # When the scanner runs
-# Then u.f90 comes after a.f90, the last source before it that writes shk.mod
-# And b.f90 comes after both, as it writes the file that u.f90 reads
-# And c.f90 comes after b.f90 alone
+# Then u.f90 and v.f90 come after a.f90, the first source with the module
+# And each source that writes shk.mod again starts once the last one that wrote or read it ended
+# And v.f90 starts once c.f90, the last source that writes it, ended
 mkdir -p twice
 printf 'module shk\nend module\n' > twice/shk.inc
 for m in a b c; do printf "include 'shk.inc'\nmodule $m\nend module\n" > "twice/$m.f90"; done
-printf 'module u\n  use shk\nend module\n' > twice/u.f90
-params twice "file twice/shk.inc" "src twice/a.f90" "src twice/u.f90" "src twice/b.f90" "src twice/c.f90"
+for m in u v; do printf "module $m\n  use shk\nend module\n" > "twice/$m.f90"; done
+params twice "file twice/shk.inc" "src twice/a.f90" "src twice/u.f90" "src twice/b.f90" "src twice/c.f90" "src twice/v.f90"
 "$scanner" twice/params || fail "twice: scanner failed"
 expected=$(printf '%s\n' \
   "src twice/a.f90" "module shk" "module a" \
   "src twice/u.f90" "after 0" "module u" \
-  "src twice/b.f90" "after 0" "after 1" "module shk" "module b" \
-  "src twice/c.f90" "after 2" "module shk" "module c")
+  "src twice/b.f90" "ended 0" "ended 1" "module shk" "module b" \
+  "src twice/c.f90" "ended 2" "module shk" "module c" \
+  "src twice/v.f90" "after 0" "ended 3" "module v")
 [ "$(cat twice/order)" = "$expected" ] || fail "twice: order was $(cat twice/order)"
 
 # Scenario: a fixed-form statement right before a header
@@ -225,18 +226,26 @@ params made "file made/body.inc" "src made/a.F90" "text made/a.txt" "dump made/d
 "$scanner" made/params || fail "made: scanner failed"
 [ "$(grep '^N ' made/dump)" = "N zed" ] || fail "made: needs were $(grep '^N ' made/dump)"
 
-# Scenario: two sources from one template that define one module
-# Given two texts whose markers name the same template, each with module solver
+# Scenario: a header that another tool generated from a template
+# Given two texts with a module of one header, whose markers name the template of the header
+# And one text has the markers of gfortran, which name the header first, the other those of flang
 # When the scanner runs
-# Then it fails and names the two sources
-printf '#line "/tmpl/solver.fypp" 1\n      module solver\n      end module\n' > made/s1.txt
-printf '#line "/tmpl/solver.fypp" 1\n      module solver\n      end module\n' > made/s2.txt
-params made "src made/s1.F90" "text made/s1.txt" "src made/s2.F90" "text made/s2.txt"
-out=$("$scanner" made/params 2>&1) && fail "made: scanner succeeded with two definitions"
-case "$out" in
-  *"module 'solver' is defined by both made/s1.F90 and made/s2.F90"*) ;;
-  *) fail "made: message was: $out" ;;
-esac
+# Then it succeeds, as one file is one definition
+printf '# 1 "made/h1.F90"\n# 1 "made/shared.h" 1\n# 1 "/tmpl/shared.fypp"\nmodule shk\nend module\n# 2 "made/h1.F90" 2\n' > made/h1.txt
+printf '#line "/tmpl/shared.fypp" 1\n      module shk\n      end module\n#line "./made/h2.F90" 2\n' > made/h2.txt
+params made "file made/shared.h" "src made/h1.F90" "text made/h1.txt" "src made/h2.F90" "text made/h2.txt"
+out=$("$scanner" made/params 2>&1) || fail "made: scanner failed: $out"
+
+# Scenario: an INCLUDE line in a header of another directory
+# Given a text with the lines of a header, one of which INCLUDEs a file next to the header
+# When the scanner runs
+# Then it finds the file next to the header, and reads the use in it
+mkdir -p made/hdr
+printf 'use next_to_header\n' > made/hdr/more.inc
+printf '# 1 "made/i.F90"\nmodule i\n# 1 "made/hdr/par.h" 1\n  include "more.inc"\n# 3 "made/i.F90" 2\nend module\n' > made/i.txt
+params made "file made/hdr/par.h" "file made/hdr/more.inc" "src made/i.F90" "text made/i.txt" "dump made/dump"
+"$scanner" made/params || fail "made: scanner failed"
+[ "$(grep '^N ' made/dump)" = "N next_to_header" ] || fail "made: needs next to the header were $(grep '^N ' made/dump)"
 
 # Scenario: a text that flang wrapped at column 72
 # Given a fixed-form line width of 132, and a use whose name flang split with & in column 73
@@ -263,17 +272,41 @@ printf '#line "./quoted/in"ch.h" 1\n      module shk\n      end module\n#line ".
 params quoted 'file quoted/in"ch.h' "src quoted/a.F90" "text quoted/a.txt" "src quoted/b.F90" "text quoted/b.txt"
 out=$("$scanner" quoted/params 2>&1) || fail "quoted: scanner failed: $out"
 
-# Scenario: a backslash line in a file that a text INCLUDEs
-# Given a text with an INCLUDE line, which the compiler leaves in its -E output
-# And the included file splits `use zed` over two lines with a backslash
+# Scenario: two headers whose paths differ after a double quote
+# Given the two texts above, and a third one with the same module, from another such header
 # When the scanner runs
-# Then it reads one use of zed
-mkdir -p joined
-printf 'use z\\\ned\n' > joined/u.inc
-printf '# 1 "joined/a.F90"\nmodule a\n  include "u.inc"\nend module\n' > joined/a.txt
-params joined "file joined/u.inc" "src joined/a.F90" "text joined/a.txt" "dump joined/dump"
-"$scanner" joined/params || fail "joined: scanner failed"
-[ "$(grep '^N ' joined/dump)" = "N zed" ] || fail "joined: needs were $(grep '^N ' joined/dump)"
+# Then it fails and names both headers
+printf '# 1 "quoted/c.F90"\n# 1 "quoted/in\\"ner.h" 1\nmodule shk\nend module\n# 2 "quoted/c.F90" 2\n' > quoted/c.txt
+echo "src quoted/c.F90" >> quoted/params
+echo "text quoted/c.txt" >> quoted/params
+out=$("$scanner" quoted/params 2>&1) && fail "quoted: scanner succeeded with two definitions"
+case "$out" in
+  *"module 'shk' is defined by both quoted/a.F90 (in quoted/in\"ch.h) and quoted/c.F90 (in quoted/in\"ner.h)"*) ;;
+  *) fail "quoted: message was: $out" ;;
+esac
+
+# Scenario: a comment that ends in a backslash, in a file that a text INCLUDEs
+# Given a text with an INCLUDE line, which the compiler leaves in its -E output
+# And the included file has a use after a comment that ends in a backslash
+# When the scanner runs
+# Then it reads the use, as no preprocessor joins the lines of that file
+mkdir -p slash
+printf '! a path: C:\\dir\\\nuse zed\n' > slash/u.inc
+printf '# 1 "slash/a.F90"\nmodule a\n  include "u.inc"\nend module\n' > slash/a.txt
+params slash "file slash/u.inc" "src slash/a.F90" "text slash/a.txt" "dump slash/dump"
+"$scanner" slash/params || fail "slash: scanner failed"
+[ "$(grep '^N ' slash/dump)" = "N zed" ] || fail "slash: needs were $(grep '^N ' slash/dump)"
+
+# Scenario: a header that ends in a backslash
+# Given a text whose header ends in a comment with a backslash, and the marker of the source after it
+# And an INCLUDE line after that, for a file next to the source
+# When the scanner runs
+# Then it reads the marker, and finds the file
+mkdir -p slash/inc
+printf '# 1 "slash/b.F90"\n# 1 "slash/inc/h.h" 1\n! art \\\n# 2 "slash/b.F90" 2\nmodule b\n  include "u.inc"\nend module\n' > slash/b.txt
+params slash "file slash/u.inc" "file slash/inc/h.h" "src slash/b.F90" "text slash/b.txt" "dump slash/dump"
+"$scanner" slash/params || fail "slash: scanner failed"
+[ "$(grep '^N ' slash/dump)" = "N zed" ] || fail "slash: needs after the header were $(grep '^N ' slash/dump)"
 
 # Scenario: no source defines a module
 # Given two sources with subroutines only
