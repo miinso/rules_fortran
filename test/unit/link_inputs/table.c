@@ -1,5 +1,5 @@
-/* Copyright 2025-2026 Minseo Park and contributors */
-/* SPDX-License-Identifier: Apache-2.0 */
+/* Copyright 2025-2026 Minseo Park and contributors
+ * SPDX-License-Identifier: Apache-2.0 */
 
 static const int table[] = {2, 3, 5, 7};
 
