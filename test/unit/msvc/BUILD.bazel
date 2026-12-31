@@ -1,4 +1,7 @@
-"""Unit tests for the MSVC C runtime that Fortran follows on Windows."""
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
+"""Unit tests for the MSVC C runtime and toolset that Fortran follows on Windows."""
 
 load(":msvc_test.bzl", "msvc_test_suite")
 
