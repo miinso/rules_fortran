@@ -19,9 +19,12 @@
  *
  * the order file has a `src <path>` line for every source that defines a module
  * or submodule, each after the sources whose modules it uses. the lines under a
- * source belong to it: `after <n>` for each of those sources, where n counts the
- * `src` lines from 0, and `module <name>` for each module it defines. sources
- * that define no module are left out: nothing needs them compiled first.
+ * source belong to it: `after <n>` for each source it has to wait for, where n
+ * counts the `src` lines from 0, and `module <name>` for each module it defines.
+ * two sources can define one module, when both include its file: they write the
+ * same .mod file, so the later one waits for the earlier one and for the sources
+ * that read it. sources that define no module are left out: nothing needs them
+ * compiled first.
  * module_pass.c reads this file.
  *
  * this is a statement scanner, not a parser. it joins continuation lines, skips
@@ -550,20 +553,33 @@ static void directive(size_t owner, const str* path, const str* line, int fixed,
 }
 
 /* a line marker of a compiler's -E output: `# 3 "file"`, `#line 3 "file"` or
- * `#line "file" 3`. sets the file that the lines after it came from */
-static int line_marker(const str* line, str* file) {
+ * `#line "file" 3`. sets the file that the lines after it came from. a file that
+ * is no input is the template that a tool made the source from: its lines count
+ * as lines of the source */
+static int line_marker(size_t owner, const str* line, str* file) {
     const char* text;
     size_t hash = find_char(line->s, line->n, '#', 0);
-    size_t tn = after(line->s, line->n, hash + 1, &text), open, close;
-    str path;
+    size_t tn = after(line->s, line->n, hash + 1, &text), open, close, k;
+    str name, path;
     if (tn == 0 || (!starts_with(text, tn, "line") && (text[0] < '0' || text[0] > '9'))) return 0;
     open = find_char(text, tn, '"', 0);
     if (open == NPOS) return 0;
-    close = find_char(text, tn, '"', open + 1);
+    /* the last quote: flang writes one in a path as it is, gfortran as \" */
+    for (close = tn - 1; text[close] != '"'; close--) {}
     /* not `<built-in>` or `<command-line>` */
-    if (close == NPOS || close == open + 1 || text[open + 1] == '<') return 0;
-    path = normalized(text + open + 1, close - open - 1);
-    set(file, path.s, path.n);
+    if (close <= open + 1 || text[open + 1] == '<') return 0;
+    name = copy("", 0);
+    for (k = open + 1; k < close; k++) {
+        if (text[k] == '\\' && (text[k + 1] == '\\' || (text[k + 1] == '"' && k + 1 < close))) k++;
+        append(&name, text + k, 1);
+    }
+    path = normalized(name.s, name.n);
+    if (is_declared(&path)) {
+        set(file, path.s, path.n);
+    } else {
+        set(file, srcs.v[owner].s, srcs.v[owner].n);
+    }
+    free(name.s);
     free(path.s);
     return 1;
 }
@@ -809,12 +825,15 @@ static int read_form_switch(const char* text, size_t n, int fixed) {
 
 static void scan_file(size_t owner, const str* path, int fixed_form, int preprocessed, int depth) {
     str data = {NULL, 0, 0}, line = {NULL, 0, 0}, more = {NULL, 0, 0}, pending_text = {NULL, 0, 0};
-    str origin = {NULL, 0, 0};
+    str origin = {NULL, 0, 0}, begun = {NULL, 0, 0};
     size_t pos = 0;
     int fixed = fixed_form, pending = 0, in_directive = 0, first_record = 1;
     /* the compiler's -E output of a source: its #include files are in the text */
     int cooked = depth == 0 && texts.v[owner].n > 0;
     const char* file = cooked ? texts.v[owner].s : path->s;
+    /* the file that the pending statement began in: a line marker can come before
+     * the statement is known to be complete, and between two of its lines */
+    const str* home = cooked ? &begun : path;
     char quote = ' ';
     if (!read_file(file, &data)) {
         if (depth == 0) die2("cannot open ", file);
@@ -836,13 +855,14 @@ static void scan_file(size_t owner, const str* path, int fixed_form, int preproc
             in_directive = ends_in_backslash(&line);
             if (!cooked) {
                 directive(owner, path, &line, fixed, preprocessed, depth);
-            } else if (line_marker(&line, &origin)) {
+            } else if (line_marker(owner, &line, &origin)) {
                 path = &origin;
             }
             continue;
         }
-        /* cpp joins a line that ends in a backslash with the next one */
-        if (preprocessed) {
+        /* cpp joins a line that ends in a backslash with the next one. in a text it
+         * has done so, but not in a file that the text INCLUDEs */
+        if (preprocessed && !cooked) {
             while (ends_in_backslash(&line)) {
                 cut(&line, len_trim(line.s, line.n) - 1);
                 if (!next_record(&data, &pos, &more)) break;
@@ -867,13 +887,15 @@ static void scan_file(size_t owner, const str* path, int fixed_form, int preproc
                     int switched = fixed;
                     if (in_set(line.s[0], "cC*!")) switched = read_form_switch(line.s + 1, line.n - 1, fixed);
                     if (switched != fixed) {
-                        if (pending) statements(owner, path, &pending_text, fixed, preprocessed, depth);
+                        if (pending) statements(owner, home, &pending_text, fixed, preprocessed, depth);
                         pending = 0;
                         fixed = switched;
                     }
                     continue;
                 }
             }
+            /* flang wraps its text at column 72, whatever the line width, with an & */
+            if (cooked && line.n == 73 && line.s[72] == '&') cut(&line, 72);
             if (fixed_line_length > 0 && line.n > fixed_line_length) cut(&line, fixed_line_length);
             first = verify(line.s, line.n, " ", 0);
             if (first == NPOS) continue;
@@ -887,8 +909,9 @@ static void scan_file(size_t owner, const str* path, int fixed_form, int preproc
             start = label_end != NPOS && label_end < 5 ? 0 : 6;
             continuation = pending && first >= 5 && line.s[5] != ' ' && line.s[5] != '0';
             if (start == 0 || !continuation) {
-                if (pending) statements(owner, path, &pending_text, fixed, preprocessed, depth);
+                if (pending) statements(owner, home, &pending_text, fixed, preprocessed, depth);
                 cut(&pending_text, 0);
+                if (cooked) set(&begun, path->s, path->n);
                 quote = ' ';
                 pending = 1;
             }
@@ -912,18 +935,20 @@ static void scan_file(size_t owner, const str* path, int fixed_form, int preproc
                 }
             } else {
                 cut(&pending_text, 0);
+                if (cooked) set(&begun, path->s, path->n);
                 quote = ' ';
             }
             pending = append_code(&pending_text, &line, from, &quote, 1);
-            if (!pending) statements(owner, path, &pending_text, fixed, preprocessed, depth);
+            if (!pending) statements(owner, home, &pending_text, fixed, preprocessed, depth);
         }
     }
-    if (pending) statements(owner, path, &pending_text, fixed, preprocessed, depth);
+    if (pending) statements(owner, home, &pending_text, fixed, preprocessed, depth);
     free(data.s);
     free(line.s);
     free(more.s);
     free(pending_text.s);
     free(origin.s);
+    free(begun.s);
 }
 
 /* ---- ordering ---- */
@@ -1025,13 +1050,30 @@ static void order_sources(void) {
 
 /* ---- output ---- */
 
+static size_t* place; /* source -> its `src` line */
+static size_t* named; /* source -> the last one after it */
+
+/* an `after` line for source s, unless it has the same one */
+static void add_after(str* text, size_t s, size_t earlier) {
+    char number[32];
+    if (earlier == s || named[earlier] == s) return;
+    named[earlier] = s;
+    sprintf(number, "after %lu\n", (unsigned long)place[earlier]);
+    append_z(text, number);
+}
+
 static void write_order(void) {
     str text = copy("", 0);
-    char number[32];
-    size_t* place = (size_t*)grow(NULL, srcs.n * sizeof(size_t)); /* source -> its `src` line */
-    size_t* named = (size_t*)grow(NULL, srcs.n * sizeof(size_t)); /* source -> the last one after it */
-    size_t k, i;
+    size_t names = provide_name.n, k, i, r;
+    /* per name, by its place in provides_sorted: the last source so far that wrote
+     * the .mod file, and a list of the ones that read it since */
+    size_t* writer = (size_t*)grow(NULL, (names + 1) * sizeof(size_t));
+    size_t* reader = (size_t*)grow(NULL, (names + 1) * sizeof(size_t));
+    size_t* next_reader = (size_t*)grow(NULL, (need_name.n + 1) * sizeof(size_t)); /* by need */
+    place = (size_t*)grow(NULL, srcs.n * sizeof(size_t));
+    named = (size_t*)grow(NULL, srcs.n * sizeof(size_t));
     for (k = 0; k < srcs.n; k++) named[k] = NPOS;
+    for (k = 0; k < names; k++) writer[k] = reader[k] = NPOS;
     for (k = 0; k < sorted.n; k++) {
         size_t s = sorted.v[k];
         place[s] = k;
@@ -1041,11 +1083,19 @@ static void write_order(void) {
         append(&text, srcs.v[s].s, srcs.v[s].n);
         append_z(&text, "\n");
         for (i = first_need[s]; i < end_need[s]; i++) {
-            size_t d = provider(&need_name.v[i], s);
-            if (d == NPOS || d == s || named[d] == s) continue;
-            named[d] = s;
-            sprintf(number, "after %lu\n", (unsigned long)place[d]);
-            append_z(&text, number);
+            size_t d = provider(&need_name.v[i], s), name;
+            if (d == NPOS || d == s) continue;
+            name = find_first(&provide_name, provides_sorted, need_name.v[i].s, need_name.v[i].n);
+            add_after(&text, s, writer[name]);
+            next_reader[i] = reader[name];
+            reader[name] = i;
+        }
+        for (i = first_provide[s]; i < end_provide[s]; i++) {
+            size_t name = find_first(&provide_name, provides_sorted, provide_name.v[i].s, provide_name.v[i].n);
+            if (writer[name] != NPOS) add_after(&text, s, writer[name]);
+            for (r = reader[name]; r != NPOS; r = next_reader[r]) add_after(&text, s, need_owner.v[r]);
+            writer[name] = s;
+            reader[name] = NPOS;
         }
         for (i = first_provide[s]; i < end_provide[s]; i++) {
             /* `parent:name` is a submodule: no source can `use` it */
@@ -1057,6 +1107,9 @@ static void write_order(void) {
     }
     write_file(&order_path, &text);
     free(text.s);
+    free(writer);
+    free(reader);
+    free(next_reader);
     free(place);
     free(named);
 }
@@ -1100,9 +1153,7 @@ int main(int argc, char** argv) {
         first_need[i] = need_name.n;
         for (k = 0; k < included.n; k++) free(included.v[k].s);
         included.n = 0;
-        /* the compiler has joined the backslash lines of a text already */
-        scan_file(i, &srcs.v[i], is_fixed_form(&srcs.v[i]),
-                  texts.v[i].n == 0 && (cpp_everywhere || is_preprocessed(&srcs.v[i])), 0);
+        scan_file(i, &srcs.v[i], is_fixed_form(&srcs.v[i]), cpp_everywhere || is_preprocessed(&srcs.v[i]), 0);
         end_provide[i] = provide_name.n;
         end_need[i] = need_name.n;
     }

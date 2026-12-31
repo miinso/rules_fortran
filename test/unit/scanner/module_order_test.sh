@@ -143,7 +143,7 @@ params cooked "src cooked/c.F90" "text cooked/c.txt" "src cooked/tuned.f90" "dum
 mkdir -p mark
 printf '# 1 "mark/a.F90"\n# 1 "<built-in>"\n# 1 "mark/shared.h" 1\nmodule shk\nend module\n# 2 "mark/a.F90" 2\nmodule a\n  use shk\nend module\n' > mark/a.txt
 printf '#line "./mark/b.F90" 1\n#line "mark/shared.h" 1\n      module shk\n      end module\n#line "./mark/b.F90" 2\n      module b\n      use shk\n      end module\n' > mark/b.txt
-params mark "src mark/a.F90" "text mark/a.txt" "src mark/b.F90" "text mark/b.txt"
+params mark "file mark/shared.h" "src mark/a.F90" "text mark/a.txt" "src mark/b.F90" "text mark/b.txt"
 out=$("$scanner" mark/params 2>&1) || fail "mark: scanner failed: $out"
 
 # Scenario: a module of a header and the same module in a source
@@ -151,12 +151,124 @@ out=$("$scanner" mark/params 2>&1) || fail "mark: scanner failed: $out"
 # When the scanner runs
 # Then it fails and names the header and the third source
 printf '# 1 "mark/c.F90"\nmodule shk\nend module\n' > mark/c.txt
-params mark "src mark/a.F90" "text mark/a.txt" "src mark/b.F90" "text mark/b.txt" "src mark/c.F90" "text mark/c.txt"
+params mark "file mark/shared.h" "src mark/a.F90" "text mark/a.txt" "src mark/b.F90" "text mark/b.txt" "src mark/c.F90" "text mark/c.txt"
 out=$("$scanner" mark/params 2>&1) && fail "mark: scanner succeeded with two definitions"
 case "$out" in
   *"module 'shk' is defined by both mark/a.F90 (in mark/shared.h) and mark/c.F90"*) ;;
   *) fail "mark: message was: $out" ;;
 esac
+
+# Scenario: two sources that include one module file
+# Given a.f90 and b.f90, which include the file of module shk, and u.f90, which uses shk
+# And c.f90, which includes the file too and uses the module of u.f90
+# When the scanner runs
+# Then each of the sources that write shk.mod comes after the one before it
+# And a source that writes it again comes after the source that reads it
+mkdir -p twice
+printf 'module shk\nend module\n' > twice/shk.inc
+printf "include 'shk.inc'\nmodule a\nend module\n" > twice/a.f90
+printf "include 'shk.inc'\nmodule b\nend module\n" > twice/b.f90
+printf "include 'shk.inc'\nmodule c\n  use u\nend module\n" > twice/c.f90
+printf 'module u\n  use shk\nend module\n' > twice/u.f90
+params twice "file twice/shk.inc" "src twice/a.f90" "src twice/b.f90" "src twice/c.f90" "src twice/u.f90"
+"$scanner" twice/params || fail "twice: scanner failed"
+expected=$(printf '%s\n' \
+  "src twice/a.f90" "module shk" "module a" \
+  "src twice/b.f90" "after 0" "module shk" "module b" \
+  "src twice/u.f90" "after 1" "module u" \
+  "src twice/c.f90" "after 2" "after 1" "module shk" "module c")
+[ "$(cat twice/order)" = "$expected" ] || fail "twice: order was $(cat twice/order)"
+
+# Scenario: a fixed-form statement right before a header
+# Given a fixed-form text with `module dup` as the last statement before a header's marker
+# And a second source that defines module dup
+# When the scanner runs
+# Then it fails and names the two sources, not the header
+mkdir -p before
+printf '# 1 "before/a.F"\n      module dup\n# 1 "before/impl.h" 1\n      integer i\n# 3 "before/a.F" 2\n      end module\n' > before/a.txt
+printf '# 1 "before/b.F"\n      module dup\n# 1 "before/impl.h" 1\n      integer i\n# 3 "before/b.F" 2\n      end module\n' > before/b.txt
+params before "file before/impl.h" "src before/a.F" "text before/a.txt" "src before/b.F" "text before/b.txt"
+out=$("$scanner" before/params 2>&1) && fail "before: scanner succeeded with two definitions"
+case "$out" in
+  *"module 'dup' is defined by both before/a.F and before/b.F"*) ;;
+  *) fail "before: message was: $out" ;;
+esac
+
+# Scenario: a marker inside a continued statement
+# Given a fixed-form text with `use k` on one line, a marker, and `inds` on a continuation line
+# When the scanner runs
+# Then it reads one use of kinds
+mkdir -p inside
+printf '# 1 "inside/a.F"\n      module a\n      use k\n# 12 "inside/a.F"\n     &inds\n      end module\n' > inside/a.txt
+params inside "src inside/a.F" "text inside/a.txt" "dump inside/dump"
+"$scanner" inside/params || fail "inside: scanner failed"
+[ "$(grep '^N ' inside/dump)" = "N kinds" ] || fail "inside: needs were $(grep '^N ' inside/dump)"
+
+# Scenario: a source that another tool generated from a template
+# Given a text whose markers name a template that is no input of the target
+# And an INCLUDE line for a file next to the source, which uses module zed
+# When the scanner runs
+# Then it finds the file next to the source, and reads the use
+mkdir -p made
+printf 'use zed\n' > made/body.inc
+printf '# 1 "made/a.F90"\n# 1 "/tmpl/foo.fypp"\nmodule a\n  include "body.inc"\nend module\n' > made/a.txt
+params made "file made/body.inc" "src made/a.F90" "text made/a.txt" "dump made/dump"
+"$scanner" made/params || fail "made: scanner failed"
+[ "$(grep '^N ' made/dump)" = "N zed" ] || fail "made: needs were $(grep '^N ' made/dump)"
+
+# Scenario: two sources from one template that define one module
+# Given two texts whose markers name the same template, each with module solver
+# When the scanner runs
+# Then it fails and names the two sources
+printf '#line "/tmpl/solver.fypp" 1\n      module solver\n      end module\n' > made/s1.txt
+printf '#line "/tmpl/solver.fypp" 1\n      module solver\n      end module\n' > made/s2.txt
+params made "src made/s1.F90" "text made/s1.txt" "src made/s2.F90" "text made/s2.txt"
+out=$("$scanner" made/params 2>&1) && fail "made: scanner succeeded with two definitions"
+case "$out" in
+  *"module 'solver' is defined by both made/s1.F90 and made/s2.F90"*) ;;
+  *) fail "made: message was: $out" ;;
+esac
+
+# Scenario: a text that flang wrapped at column 72
+# Given a fixed-form line width of 132, and a use whose name flang split with & in column 73
+# And a name of gfortran's text that runs past column 72 on one line
+# When the scanner runs
+# Then it reads both names whole
+mkdir -p wrap
+printf '%-60s use mod_pas&\n     &t_column_72\n      end\n' '      subroutine s;' > wrap/a.txt
+printf '%-60s use other_past_column_72\n      end\n' '      subroutine s;' > wrap/b.txt
+[ "$(head -n 1 wrap/a.txt | tr -d '\n' | wc -c | tr -d ' ')" = 73 ] || fail "wrap: the & is not in column 73"
+params wrap "option fixed-line-length 132" "src wrap/a.F" "text wrap/a.txt" "src wrap/b.F" "text wrap/b.txt" "dump wrap/dump"
+"$scanner" wrap/params || fail "wrap: scanner failed"
+[ "$(grep '^N ' wrap/dump | tr '\n' ' ')" = "N mod_past_column_72 N other_past_column_72 " ] ||
+  fail "wrap: needs were $(grep '^N ' wrap/dump | tr '\n' ' ')"
+
+# Scenario: a double quote in the path of a marker
+# Given two texts whose sources differ after a double quote in the path, each with module dup
+# And one text has gfortran's marker, with \" in it, the other flang's, with " alone
+# When the scanner runs
+# Then it fails and names the two sources
+mkdir -p quoted
+printf '# 1 "quoted/a\\"1.F90"\nmodule dup\nend module\n' > quoted/1.txt
+printf '#line "./quoted/a"2.F90" 1\n      module dup\n      end module\n' > quoted/2.txt
+params quoted 'src quoted/a"1.F90' "text quoted/1.txt" 'src quoted/a"2.F90' "text quoted/2.txt"
+out=$("$scanner" quoted/params 2>&1) && fail "quoted: scanner succeeded with two definitions"
+case "$out" in
+  *"module 'dup' is defined by both quoted/a\"1.F90 and quoted/a\"2.F90"*) ;;
+  *) fail "quoted: message was: $out" ;;
+esac
+
+# Scenario: a backslash line in a file that a text INCLUDEs
+# Given a text with an INCLUDE line, which the compiler leaves in its -E output
+# And the included file splits `use zed` over two lines with a backslash
+# When the scanner runs
+# Then it reads one use of zed
+mkdir -p joined
+printf 'use z\\\ned\n' > joined/u.inc
+printf '# 1 "joined/a.F90"\nmodule a\n  include "u.inc"\nend module\n' > joined/a.txt
+params joined "file joined/u.inc" "src joined/a.F90" "text joined/a.txt" "dump joined/dump"
+"$scanner" joined/params || fail "joined: scanner failed"
+[ "$(grep '^N ' joined/dump)" = "N zed" ] || fail "joined: needs were $(grep '^N ' joined/dump)"
 
 # Scenario: no source defines a module
 # Given two sources with subroutines only
