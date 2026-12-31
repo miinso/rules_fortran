@@ -6,6 +6,8 @@
 load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
 load("@rules_cc//cc:cc_import.bzl", "cc_import")
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:find_cc_toolchain.bzl", "find_cc_toolchain", "use_cc_toolchain")
+load("@rules_cc//cc/common:cc_common.bzl", "cc_common")
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test", "test_suite")
 load("@rules_testing//lib:truth.bzl", "matching")
@@ -78,6 +80,38 @@ _symlink_dep = rule(
     attrs = {"target": attr.label(allow_single_file = True)},
 )
 
+def _two_archives_impl(ctx):
+    # what a cc_library offers with -c opt on linux: one library, two archives
+    def archive_of(dep):
+        library = dep[CcInfo].linking_context.linker_inputs.to_list()[0].libraries[0]
+        return library.pic_static_library or library.static_library
+
+    def named(suffix, dep):
+        out = ctx.actions.declare_file("lib{}{}".format(ctx.label.name, suffix))
+        ctx.actions.symlink(output = out, target_file = archive_of(dep))
+        return out
+
+    cc_toolchain = find_cc_toolchain(ctx)
+    library = cc_common.create_library_to_link(
+        actions = ctx.actions,
+        cc_toolchain = cc_toolchain,
+        feature_configuration = cc_common.configure_features(ctx = ctx, cc_toolchain = cc_toolchain),
+        static_library = named(".a", ctx.attr.non_pic),
+        pic_static_library = named(".pic.a", ctx.attr.pic),
+    )
+    linker_input = cc_common.create_linker_input(owner = ctx.label, libraries = depset([library]))
+    return CcInfo(linking_context = cc_common.create_linking_context(linker_inputs = depset([linker_input])))
+
+_two_archives = rule(
+    implementation = _two_archives_impl,
+    attrs = {
+        "non_pic": attr.label(providers = [CcInfo]),
+        "pic": attr.label(providers = [CcInfo]),
+    },
+    fragments = ["cpp"],
+    toolchains = use_cc_toolchain(),
+)
+
 # ----- then-steps -----
 
 def _link_line(env, target, mnemonic = "FortranLink"):
@@ -100,6 +134,17 @@ def _link_line_has_alwayslink_object(env, target):
         "objects of " + _ALWAYS_C,
         filter = _objects_of(_ALWAYS_C),
     ).has_size(1)
+
+def _link_line_has_pic_code_only(env, target):
+    link_line = _link_line(env, target)
+    link_line.transform(
+        "args naming " + _PLAIN_C,
+        filter = matching.contains(_PLAIN_C),
+    ).contains_exactly_predicates([matching.str_endswith("lib{}.pic.a".format(_PLAIN_C))])
+    link_line.transform(
+        "objects of " + _ALWAYS_C,
+        filter = _objects_of(_ALWAYS_C),
+    ).contains_exactly_predicates([matching.str_endswith(".pic.o")])
 
 def _runfiles_have_no_shared_library(env, target):
     env.expect.that_target(target).runfiles().not_contains_predicate(matching.any(
@@ -159,6 +204,62 @@ def _test_cc_library_links_as_archive_only(name):
 # Then the link line holds the library's one object
 def _test_alwayslink_cc_library_links_its_object(name):
     analysis_test(name = name, impl = _link_line_has_alwayslink_object, target = _BIN_WITH_CC_DEPS)
+
+# Scenario: an opt build links the position independent code of a c library
+# Given a linux target, where flang links a position independent executable
+# And cc_library deps, which offer a pic and a non-pic archive with -c opt
+# When Bazel analyzes the binary with -c opt
+# Then the link line names the pic archive and not the other one
+# And the alwayslink library gives its pic object alone
+def _test_opt_build_links_pic_code(name):
+    analysis_test(
+        name = name,
+        impl = _link_line_has_pic_code_only,
+        target = _BIN_WITH_CC_DEPS,
+        attr_values = {"target_compatible_with": ["@platforms//os:linux"]},
+        config_settings = {
+            "//command_line_option:compilation_mode": "opt",
+            # with it a cc_library offers the pic archive alone
+            "//command_line_option:force_pic": False,
+        },
+    )
+
+# Scenario: a c library with a pic and a non-pic archive links and runs
+# Given a linux target, where flang links a position independent executable
+# And a c library with two archives, one of code that only a fixed address program can hold
+# When Bazel builds and runs a test that depends on the library
+# Then the linker accepts the archive
+# And the program gets the value from the c code
+def _test_library_with_two_archives_links_and_runs(name):
+    # the flag gives the code that gcc writes by default on fedora and rhel.
+    # x86_64 only: arm64 code without pic links into any program
+    linux_x86_64 = ["@platforms//cpu:x86_64", "@platforms//os:linux"]
+    util.helper_target(
+        cc_library,
+        name = name + "_non_pic",
+        srcs = ["table.c"],
+        copts = ["-fno-pie"],
+        target_compatible_with = linux_x86_64,
+    )
+    util.helper_target(
+        cc_library,
+        name = name + "_pic",
+        srcs = ["table.c"],
+        copts = ["-fPIC"],
+        target_compatible_with = linux_x86_64,
+    )
+    util.helper_target(
+        _two_archives,
+        name = name + "_lib",
+        non_pic = name + "_non_pic",
+        pic = name + "_pic",
+    )
+    fortran_test(
+        name = name,
+        srcs = ["table_main.f90"],
+        target_compatible_with = linux_x86_64,
+        deps = [name + "_lib"],
+    )
 
 # Scenario: statically linked deps ship no shared library
 # Given a binary whose cc_library deps link statically
@@ -319,6 +420,8 @@ def link_inputs_test_suite(name):
         tests = [
             _test_cc_library_links_as_archive_only,
             _test_alwayslink_cc_library_links_its_object,
+            _test_opt_build_links_pic_code,
+            _test_library_with_two_archives_links_and_runs,
             _test_static_deps_add_no_shared_library_to_runfiles,
             _test_executable_name_follows_target_platform,
             _test_cc_archive_precedes_fortran_archive,

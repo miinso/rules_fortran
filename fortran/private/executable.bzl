@@ -1,3 +1,6 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Shared implementation of the executable rules (fortran_binary, fortran_test)."""
 
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
@@ -35,14 +38,16 @@ def fortran_executable_impl(ctx, mnemonic, kind):
     # so its libraries and link flags are not repeated
     for linker_input in depset(transitive = cc_linker_inputs, order = "topological").to_list():
         for library in linker_input.libraries:
-            # one artifact per library, like rules_cc does for a static link:
-            # static > pic static > interface lib > dynamic
-            if library.static_library != None:
-                archive = library.static_library
-                objects = library.objects
-            elif library.pic_static_library != None:
+            # one artifact per library: pic static > static > interface lib > dynamic.
+            # pic first, because flang links a pie on linux: with -c opt a cc_library
+            # offers both, and the non-pic one cannot go into a pie where gcc does
+            # not default to -fPIE (fedora, rhel)
+            if library.pic_static_library != None:
                 archive = library.pic_static_library
                 objects = library.pic_objects
+            elif library.static_library != None:
+                archive = library.static_library
+                objects = library.objects
             else:
                 archive = None
                 objects = None
