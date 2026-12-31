@@ -16,14 +16,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm]
+        os: [macos-latest, macos-15-intel, windows-latest]
         # opt puts -O2 on the library, fastbuild leaves it without optimization
         mode: [fastbuild, opt]
         include:
-          - os: ubuntu-latest
-            name: Linux x86_64
-          - os: ubuntu-24.04-arm
-            name: Linux ARM64
+          - os: macos-latest
+            name: macOS ARM64
+          - os: macos-15-intel
+            name: macOS x86_64
+          - os: windows-latest
+            name: Windows x86_64
     runs-on: ${{ matrix.os }}
     name: LAPACK suite (${{ matrix.name }}, Bazel 9.x, ${{ matrix.mode }})
     env:
