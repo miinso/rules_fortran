@@ -202,8 +202,6 @@ def _scan_options(flags):
         options.append("d-lines-as-code")
     if line_length != None:
         options.append("fixed-line-length " + line_length)
-    if _cpp_for_all(flags):
-        options.append("cpp")
     return options
 
 def _is_preprocessed(src, flags):
