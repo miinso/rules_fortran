@@ -155,6 +155,44 @@ params branches "src branches/b.f90"
 "$scanner" branches/params || fail "branches: scanner failed"
 [ "$(cat branches/order)" = "$(printf '%s\n' "src branches/b.f90" "module fast" "module slow")" ] || fail "branches: order was $(cat branches/order)"
 
+# Scenario: an #include in a source that is not preprocessed
+# Given a source with an #include of a file with a module, which flang reads in any source
+# And an earlier source that uses the module
+# When the scanner runs
+# Then the source with the #include comes first
+mkdir -p hash
+printf 'module body\nend module\n' > hash/body.inc
+printf '#include "body.inc"\n' > hash/b.f90
+printf 'module a\n  use body\nend module\n' > hash/a.f90
+params hash "file hash/body.inc" "src hash/a.f90" "src hash/b.f90"
+"$scanner" hash/params || fail "hash: scanner failed"
+[ "$(sources hash/order | tr '\n' ' ')" = "hash/b.f90 hash/a.f90 " ] || fail "hash: order was $(cat hash/order)"
+
+# Scenario: a file that includes itself
+# Given a source with an #include of a file that includes itself six times, as templates do for their variants
+# When the scanner runs
+# Then it ends within ten seconds, and has the use of that file
+mkdir -p self
+{ for i in 1 2 3 4 5 6; do echo '#include "self.inc"'; done; echo 'use deep'; } > self/self.inc
+printf 'module a\n#include "self.inc"\nend module\n' > self/a.f90
+params self "file self/self.inc" "src self/a.f90" "dump self/dump"
+"$scanner" self/params &
+pid=$!
+for ((i = 0; i < 100; i++)); do kill -0 $pid 2> /dev/null || break; sleep 0.1; done
+if kill $pid 2> /dev/null; then fail "self: it still ran after ten seconds"; fi
+wait $pid 2> /dev/null
+[ "$(grep '^N ' self/dump)" = "N deep" ] || fail "self: needs were $(grep '^N ' self/dump)"
+
+# Scenario: a #define over two lines in a source that is not preprocessed
+# Given a source with a #define that goes on in the next line, which reads like a module
+# When the scanner runs
+# Then it has the module behind the #define alone
+mkdir -p define
+printf '#define GHOST \\\n  module ghost\nmodule real_one\nend module\n' > define/a.f90
+params define "src define/a.f90" "dump define/dump"
+"$scanner" define/params || fail "define: scanner failed"
+[ "$(grep '^P ' define/dump | tr '\n' ' ')" = "P real_one " ] || fail "define: modules were $(grep '^P ' define/dump | tr '\n' ' ')"
+
 # Scenario: one header with a module, in the text of two sources
 # Given two sources whose texts hold module shk after a line marker that names shared.h
 # And one text has the markers of gfortran, the other those of flang
