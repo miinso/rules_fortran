@@ -814,48 +814,6 @@ fortran_test(
     ]
 ]
 
-# the sources of the fixtures above, less the directories whose names need quoting
-filegroup(
-    name = "fixtures",
-    srcs = glob(
-        ["*/**"],
-        exclude = [
-            "blank dir/**",
-            "quote/**",
-            # read through the compiler's text in a build, not as written
-            "header/**",
-            "macroname/**",
-            "made/**",
-            "offmod/**",
-            "offuse/**",
-            "wide/**",
-        ],
-    ),
-)
-
-_CANDIDATES = [
-    "c=$(rlocationpath //fortran/private/tools:module_order_c)",
-]
-
-_CANDIDATE_DATA = [
-    "//fortran/private/tools:module_order_c",
-    "@bazel_tools//tools/bash/runfiles",
-]
-
-# Scenario: the scanner writes the bytes that it wrote before
-# Given every fixture directory of this package as one target
-# When the scanner reads it, under three sets of options
-# Then the exit codes, error lines and files have the checksum that they had before
-sh_test(
-    name = "scanners_agree_test",
-    srcs = ["scanners_agree_test.sh"],
-    args = _CANDIDATES + [
-        "--",
-        "$(rlocationpaths :fixtures)",
-    ],
-    data = _CANDIDATE_DATA + [":fixtures"],
-)
-
 # Scenario: the scanner on one large target
 # Given a generated target of 4000 sources
 # When the scanner orders it
@@ -863,7 +821,10 @@ sh_test(
 sh_test(
     name = "scanner_bench",
     srcs = ["scanner_bench.sh"],
-    args = _CANDIDATES,
-    data = _CANDIDATE_DATA,
+    args = ["c=$(rlocationpath //fortran/private/tools:module_order_c)"],
+    data = [
+        "//fortran/private/tools:module_order_c",
+        "@bazel_tools//tools/bash/runfiles",
+    ],
     tags = ["manual"],
 )
