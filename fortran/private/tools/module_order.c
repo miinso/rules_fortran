@@ -14,14 +14,14 @@
  *     option openmp                 `!$` lines are code (-fopenmp)
  *     option d-lines-as-code        fixed-form `d` lines are code
  *     option fixed-line-length <n>  fixed-form line width, 0 = none (default 72)
- *     option cpp                    every source is preprocessed, not only .F/.F90/...
  *     dump <path>      testing only: writes what was read from each source
  *
  * the order file has a `src <path>` line for every source that defines a module
  * or submodule, each after the sources whose modules it uses. the lines under a
  * source belong to it: `after <n>` for each of those sources, where n counts the
- * `src` lines from 0, and `module <name>` for each module it defines. sources
- * that define no module are left out: nothing needs them compiled first.
+ * `src` lines from 0, and `module <name>` or `submodule <parent>:<name>` for each
+ * one it defines. sources that define neither are left out: nothing needs them
+ * compiled first.
  * module_pass.c reads this file.
  *
  * this is a statement scanner, not a parser. it joins continuation lines, skips
@@ -61,7 +61,7 @@ typedef struct {
     size_t n, cap;
 } sizes;
 
-static int openmp = 0, d_lines_as_code = 0, cpp_everywhere = 0;
+static int openmp = 0, d_lines_as_code = 0;
 static size_t fixed_line_length = 72;
 static str order_path, dump_path;
 static int has_order = 0, has_dump = 0;
@@ -220,7 +220,9 @@ static void drop_cr(str* line) {
     if (line->n > 0 && line->s[line->n - 1] == '\r') cut(line, line->n - 1);
 }
 
-/* tabs, stray carriage returns, form feeds and non-breaking spaces are blanks */
+/* tabs, stray carriage returns, form feeds and non-breaking spaces are blanks. a
+ * non-breaking space is C2 A0 in utf-8 and A0 in latin-1. the A0 inside of another
+ * utf-8 character is not one: include files can have such names */
 static void blank_out(str* line) {
     size_t k;
     for (k = 0; k < line->n; k++) {
@@ -228,8 +230,9 @@ static void blank_out(str* line) {
         if (c == 9 || c == 12 || c == 13) {
             line->s[k] = ' ';
         } else if (c == 160) {
-            line->s[k] = ' ';
-            if (k > 0 && (unsigned char)line->s[k - 1] == 194) line->s[k - 1] = ' ';
+            unsigned char before = k > 0 ? (unsigned char)line->s[k - 1] : ' ';
+            if (before == 194) line->s[k - 1] = ' ';
+            if (before == 194 || before < 128) line->s[k] = ' ';
         }
     }
 }
@@ -357,12 +360,6 @@ static int is_fixed_form(const str* path) {
     return strcmp(e, "f") == 0 || strcmp(e, "F") == 0;
 }
 
-static int is_preprocessed(const str* path) {
-    const char* e = extension(path);
-    return strcmp(e, "F") == 0 || strcmp(e, "F90") == 0 || strcmp(e, "F95") == 0 || strcmp(e, "F03") == 0 ||
-           strcmp(e, "F08") == 0;
-}
-
 /* ---- sorted lookup ---- */
 
 /* stable merge sort: the indices of names in name order, equal names in
@@ -419,8 +416,6 @@ static void set_option(const char* value, size_t n) {
         openmp = 1;
     } else if (equals(value, n, "d-lines-as-code")) {
         d_lines_as_code = 1;
-    } else if (equals(value, n, "cpp")) {
-        cpp_everywhere = 1;
     } else if (starts_with(value, n, "fixed-line-length ")) {
         size_t k = 18, digits = 0, number = 0;
         while (k < n && value[k] == ' ') k++;
@@ -483,54 +478,58 @@ static void read_params(const char* params) {
 
 /* ---- scanning ---- */
 
-static void scan_file(size_t owner, const str* path, int fixed_form, int preprocessed, int depth);
+static void scan_file(size_t owner, const str* path, int fixed_form, int depth);
 
 /* a second read of a file finds the same modules and uses again */
-static void scan_once(size_t owner, const str* file, int fixed, int preprocessed, int depth) {
+static void scan_once(size_t owner, const str* file, int fixed, int depth) {
     size_t j;
     for (j = 0; j < included.n; j++) {
         if (included.v[j].n == file->n && memcmp(included.v[j].s, file->s, file->n) == 0) return;
     }
     push(&included, file->s, file->n);
-    scan_file(owner, file, fixed, preprocessed, depth + 1);
+    scan_file(owner, file, fixed, depth + 1);
 }
 
 /* reads an included file into the includer's source, if it is a declared file.
  * an undeclared or missing one is skipped: the compile reports it */
+static int read_declared(size_t owner, const char* dir, size_t dir_n, const char* name, size_t nn, int fixed,
+                         int depth) {
+    str candidate = joined(dir, dir_n, name, nn);
+    int found = is_declared(&candidate);
+    if (found) scan_once(owner, &candidate, fixed, depth);
+    free(candidate.s);
+    return found;
+}
+
+/* looks where the compilers do. flang: next to the includer, in the working
+ * directory, in the include dirs. gfortran: next to the source, in the include
+ * dirs. a name with a file in two of these places is read as flang does */
 static void include_file(size_t owner, const str* includer, const char* name, size_t nn, int near_includer, int fixed,
-                         int preprocessed, int depth) {
+                         int depth) {
     str candidate;
     size_t k;
     if (depth >= MAX_INCLUDE_DEPTH) return;
     candidate = normalized(name, nn);
     if ((candidate.n > 0 && candidate.s[0] == '/') || find_char(candidate.s, candidate.n, ':', 0) == 1) {
-        if (is_declared(&candidate)) scan_once(owner, &candidate, fixed, preprocessed, depth);
+        if (is_declared(&candidate)) scan_once(owner, &candidate, fixed, depth);
         free(candidate.s);
         return;
     }
     free(candidate.s);
     if (near_includer) {
-        candidate = joined(includer->s, dirname_length(includer), name, nn);
-        if (is_declared(&candidate)) {
-            scan_once(owner, &candidate, fixed, preprocessed, depth);
-            free(candidate.s);
-            return;
-        }
-        free(candidate.s);
+        /* the template that a tool made the source from is no input */
+        if (!is_declared(includer)) includer = &srcs.v[owner];
+        if (read_declared(owner, includer->s, dirname_length(includer), name, nn, fixed, depth)) return;
     }
-    for (k = 0; k < include_dirs.n; k++) {
-        candidate = joined(include_dirs.v[k].s, include_dirs.v[k].n, name, nn);
-        if (is_declared(&candidate)) {
-            scan_once(owner, &candidate, fixed, preprocessed, depth);
-            free(candidate.s);
-            return;
-        }
-        free(candidate.s);
-    }
+    if (read_declared(owner, "", 0, name, nn, fixed, depth)) return;
+    for (k = 0; k < include_dirs.n; k++)
+        if (read_declared(owner, include_dirs.v[k].s, include_dirs.v[k].n, name, nn, fixed, depth)) return;
+    includer = &srcs.v[owner];
+    read_declared(owner, includer->s, dirname_length(includer), name, nn, fixed, depth);
 }
 
 /* #include "file" (searched next to the includer first) or #include <file> */
-static void directive(size_t owner, const str* path, const str* line, int fixed, int preprocessed, int depth) {
+static void directive(size_t owner, const str* path, const str* line, int fixed, int depth) {
     const char *text, *rest;
     size_t hash = find_char(line->s, line->n, '#', 0);
     size_t tn = after(line->s, line->n, hash + 1, &text), rn, close;
@@ -543,7 +542,7 @@ static void directive(size_t owner, const str* path, const str* line, int fixed,
     if (rn < 3 || (rest[0] != '"' && rest[0] != '<')) return;
     close = find_char(rest, rn, rest[0] == '"' ? '"' : '>', 1);
     if (close == NPOS || close < 2) return;
-    include_file(owner, path, rest + 1, close - 1, rest[0] == '"', fixed, preprocessed, depth);
+    include_file(owner, path, rest + 1, close - 1, rest[0] == '"', fixed, depth);
 }
 
 /* a line marker of a compiler's -E output: `# 3 "file"`, `#line 3 "file"` or
@@ -551,25 +550,50 @@ static void directive(size_t owner, const str* path, const str* line, int fixed,
 static int line_marker(const str* line, str* file) {
     const char* text;
     size_t hash = find_char(line->s, line->n, '#', 0);
-    size_t tn = after(line->s, line->n, hash + 1, &text), open, close;
-    str path;
+    size_t tn = after(line->s, line->n, hash + 1, &text), open, close, k;
+    str name, path;
     if (tn == 0 || (!starts_with(text, tn, "line") && (text[0] < '0' || text[0] > '9'))) return 0;
     open = find_char(text, tn, '"', 0);
     if (open == NPOS) return 0;
-    close = find_char(text, tn, '"', open + 1);
+    /* the last quote: flang writes one in a path as it is, gfortran as \" */
+    for (close = tn - 1; text[close] != '"'; close--) {}
     /* not `<built-in>` or `<command-line>` */
-    if (close == NPOS || close == open + 1 || text[open + 1] == '<') return 0;
-    path = normalized(text + open + 1, close - open - 1);
+    if (close <= open + 1 || text[open + 1] == '<') return 0;
+    name = copy("", 0);
+    for (k = open + 1; k < close; k++) {
+        if (text[k] == '\\' && (text[k + 1] == '\\' || (text[k + 1] == '"' && k + 1 < close))) k++;
+        append(&name, text + k, 1);
+    }
+    path = normalized(name.s, name.n);
     set(file, path.s, path.n);
+    free(name.s);
     free(path.s);
     return 1;
 }
 
 static int is_procedure_word(const char* name, size_t n) {
-    return starts_with(name, n, "procedure") || starts_with(name, n, "subroutine") ||
-           starts_with(name, n, "function") || starts_with(name, n, "pure") || starts_with(name, n, "impure") ||
-           starts_with(name, n, "elemental") || starts_with(name, n, "recursive") ||
-           starts_with(name, n, "non_recursive") || starts_with(name, n, "simple");
+    static const char* const words[] = {"procedure", "subroutine", "function", "pure", "impure",
+                                        "elemental", "recursive", "non_recursive", "simple"};
+    size_t k;
+    for (k = 0; k < sizeof words / sizeof *words; k++)
+        if (starts_with(name, n, words[k])) return 1;
+    return 0;
+}
+
+/* in a module or submodule of the source at hand. a plain `end` ends it too, also
+ * one of a procedure inside: only the line of a module procedure asks for this */
+static int in_module = 0;
+
+/* `end`, `end module x`, `end submodule x` */
+static int is_module_end(const char* s, size_t n) {
+    char word[9];
+    size_t k;
+    if (n < 3 || !in_set(s[0], "eE") || !in_set(s[1], "nN") || !in_set(s[2], "dD")) return 0;
+    n = after(s, n, 3, &s);
+    if (n > sizeof word) n = sizeof word;
+    for (k = 0; k < n; k++) word[k] = s[k];
+    lower(word, n);
+    return n == 0 || starts_with(word, n, "module") || starts_with(word, n, "submodule");
 }
 
 static void add_provide(size_t owner, const str* name, const str* origin) {
@@ -583,9 +607,21 @@ static void add_need(size_t owner, const char* name, size_t n) {
     push_size(&need_owner, owner);
 }
 
+/* finds `::` or `=>`, and sets where it ends. fixed form allows a blank inside, and
+ * flang writes one for a line that broke there */
+static size_t find_pair(const char* s, size_t n, const char* pair, size_t* end) {
+    size_t k, j;
+    for (k = 0; k < n; k++) {
+        if (s[k] != pair[0]) continue;
+        for (j = k + 1; j < n && s[j] == ' '; j++) {}
+        *end = j + 1;
+        if (j < n && s[j] == pair[1]) return k;
+    }
+    return NPOS;
+}
+
 /* one statement: text[begin, end) */
-static void statement(size_t owner, const str* path, const str* text, size_t begin, size_t end, int fixed,
-                      int preprocessed, int depth) {
+static void statement(size_t owner, const str* path, const str* text, size_t begin, size_t end, int fixed, int depth) {
     size_t first = begin, last = end, n = 0, rn;
     const char* rest;
     str original, low, name = {NULL, 0, 0};
@@ -598,6 +634,7 @@ static void statement(size_t owner, const str* path, const str* text, size_t beg
         first += n;
         while (text->s[first] == ' ') first++;
     }
+    if (in_module && is_module_end(text->s + first, last - first)) in_module = 0;
     /* module, submodule, use, include: nothing else needs a copy (a data
      * statement can run over thousands of lines) */
     if (!in_set(text->s[first], "msuiMSUI")) return;
@@ -607,14 +644,16 @@ static void statement(size_t owner, const str* path, const str* text, size_t beg
 
     if (starts_with(low.s, low.n, "module") && low.n > 6) {
         /* `module x` and nothing after it. `module procedure x`, `module function f()`
-         * and friends have more words and are not module statements. the name can be
-         * glued to the keyword: fixed form ignores blanks, and flang reads free-form
-         * `module&` + `&x` as `module x`. glued, it can also be the next keyword */
+         * and friends have more words and are not module statements. a line break can
+         * glue two words: fixed form ignores blanks, and flang reads free-form
+         * `module&` + `&x` as `module x`. so `module procedurex` can be a module or a
+         * module procedure. a module holds no other one, so inside one it is a procedure */
         rn = after(low.s, low.n, 6, &rest);
         n = name_length(rest, rn);
-        if (n != 0 && n == rn && !(low.s[6] != ' ' && is_procedure_word(rest, rn))) {
+        if (n != 0 && n == rn && !(in_module && is_procedure_word(rest, rn))) {
             set(&name, rest, rn);
             add_provide(owner, &name, path);
+            in_module = 1;
         }
     } else if (starts_with(low.s, low.n, "submodule")) {
         /* submodule (parent) x   or   submodule (parent:ancestor) x */
@@ -633,6 +672,7 @@ static void statement(size_t owner, const str* path, const str* text, size_t beg
                 append(&name, ":", 1);
                 append(&name, sub, n);
                 add_provide(owner, &name, path);
+                in_module = 1;
             } else if (n != 0) {
                 const char* ancestor;
                 size_t parent = len_trim(inside, colon), an = after(inside, in, colon + 1, &ancestor);
@@ -645,25 +685,27 @@ static void statement(size_t owner, const str* path, const str* text, size_t beg
                 append(&name, ":", 1);
                 append(&name, sub, n);
                 add_provide(owner, &name, path);
+                in_module = 1;
             }
         }
     } else if (starts_with(low.s, low.n, "use") && low.n > 3) {
         /* use x   use :: x   use, non_intrinsic :: x   (intrinsic ones are the compiler's) */
         int separated = in_set(low.s[3], " ,:"), ok = 1;
+        size_t colons, colons_end, arrow_end;
         if (!separated && !in_set(low.s[3], "abcdefghijklmnopqrstuvwxyz_")) ok = 0;
         rn = after(low.s, low.n, 3, &rest);
+        colons = find_pair(rest, rn, "::", &colons_end);
         if (ok && rn > 0 && rest[0] == ',') {
-            size_t colons = find_text(rest, rn, "::");
             if (colons == NPOS) {
                 ok = 0;
             } else {
                 if (find_text(rest, colons + 1, "intrinsic") != NPOS &&
                     find_text(rest, colons + 1, "non_intrinsic") == NPOS)
                     ok = 0;
-                rn = after(rest, rn, colons + 2, &rest);
+                rn = after(rest, rn, colons_end, &rest);
             }
-        } else if (ok && starts_with(rest, rn, "::")) {
-            rn = after(rest, rn, 2, &rest);
+        } else if (ok && colons == 0) {
+            rn = after(rest, rn, colons_end, &rest);
         } else if (ok && rn > 0 && rest[0] == ':') {
             ok = 0; /* a construct named use */
         }
@@ -677,7 +719,7 @@ static void statement(size_t owner, const str* path, const str* text, size_t beg
             if (tn > 0) {
                 size_t ln = after(tail, tn, 1, &list_);
                 if (tail[0] != ',') ok = 0;
-                if (!separated && !(starts_with(list_, ln, "only") || find_text(tail, tn, "=>") != NPOS)) ok = 0;
+                if (!separated && !(starts_with(list_, ln, "only") || find_pair(tail, tn, "=>", &arrow_end) != NPOS)) ok = 0;
             }
             if (ok) add_need(owner, rest, n);
         }
@@ -689,7 +731,7 @@ static void statement(size_t owner, const str* path, const str* text, size_t beg
             size_t close = find_char(rest, rn, rest[0], 1);
             if (close != NPOS && close >= 2 && after(rest, rn, close + 1, &tail) == 0) {
                 str file = copy(rest + 1, close - 1);
-                include_file(owner, path, file.s, file.n, 1, fixed, preprocessed, depth);
+                include_file(owner, path, file.s, file.n, 1, fixed, depth);
                 free(file.s);
             }
         }
@@ -700,14 +742,14 @@ static void statement(size_t owner, const str* path, const str* text, size_t beg
 }
 
 /* one logical line: its statements, split at `;` outside quotes */
-static void statements(size_t owner, const str* path, const str* text, int fixed, int preprocessed, int depth) {
+static void statements(size_t owner, const str* path, const str* text, int fixed, int depth) {
     char quote = ' ';
     size_t start = 0, k;
     for (k = 0; k < text->n; k++) {
         char c = text->s[k];
         if (quote == ' ') {
             if (c == ';') {
-                statement(owner, path, text, start, k, fixed, preprocessed, depth);
+                statement(owner, path, text, start, k, fixed, depth);
                 start = k + 1;
             } else if (c == '\'' || c == '"') {
                 quote = c;
@@ -716,7 +758,7 @@ static void statements(size_t owner, const str* path, const str* text, int fixed
             quote = ' ';
         }
     }
-    statement(owner, path, text, start, text->n, fixed, preprocessed, depth);
+    statement(owner, path, text, start, text->n, fixed, depth);
 }
 
 /* appends the code of text[from, ...), up to a comment outside quotes. in free
@@ -804,14 +846,17 @@ static int read_form_switch(const char* text, size_t n, int fixed) {
     return fixed;
 }
 
-static void scan_file(size_t owner, const str* path, int fixed_form, int preprocessed, int depth) {
-    str data = {NULL, 0, 0}, line = {NULL, 0, 0}, more = {NULL, 0, 0}, pending_text = {NULL, 0, 0};
-    str origin = {NULL, 0, 0};
+static void scan_file(size_t owner, const str* path, int fixed_form, int depth) {
+    str data = {NULL, 0, 0}, line = {NULL, 0, 0}, pending_text = {NULL, 0, 0};
+    str origin = {NULL, 0, 0}, begun = {NULL, 0, 0};
     size_t pos = 0;
     int fixed = fixed_form, pending = 0, in_directive = 0, first_record = 1;
     /* the compiler's -E output of a source: its #include files are in the text */
     int cooked = depth == 0 && texts.v[owner].n > 0;
     const char* file = cooked ? texts.v[owner].s : path->s;
+    /* the file that the pending statement began in: a line marker can come before
+     * the statement is known to be complete, and between two of its lines */
+    const str* home = cooked ? &begun : path;
     char quote = ' ';
     if (!read_file(file, &data)) {
         if (depth == 0) die2("cannot open ", file);
@@ -832,20 +877,11 @@ static void scan_file(size_t owner, const str* path, int fixed_form, int preproc
         if (is_directive(&line, fixed)) {
             in_directive = ends_in_backslash(&line);
             if (!cooked) {
-                directive(owner, path, &line, fixed, preprocessed, depth);
+                directive(owner, path, &line, fixed, depth);
             } else if (line_marker(&line, &origin)) {
                 path = &origin;
             }
             continue;
-        }
-        /* cpp joins a line that ends in a backslash with the next one */
-        if (preprocessed) {
-            while (ends_in_backslash(&line)) {
-                cut(&line, len_trim(line.s, line.n) - 1);
-                if (!next_record(&data, &pos, &more)) break;
-                drop_cr(&more);
-                append(&line, more.s, more.n);
-            }
         }
 
         if (fixed) {
@@ -864,13 +900,15 @@ static void scan_file(size_t owner, const str* path, int fixed_form, int preproc
                     int switched = fixed;
                     if (in_set(line.s[0], "cC*!")) switched = read_form_switch(line.s + 1, line.n - 1, fixed);
                     if (switched != fixed) {
-                        if (pending) statements(owner, path, &pending_text, fixed, preprocessed, depth);
+                        if (pending) statements(owner, home, &pending_text, fixed, depth);
                         pending = 0;
                         fixed = switched;
                     }
                     continue;
                 }
             }
+            /* flang wraps its text at column 72, whatever the line width, with an & */
+            if (cooked && line.n == 73 && line.s[72] == '&') cut(&line, 72);
             if (fixed_line_length > 0 && line.n > fixed_line_length) cut(&line, fixed_line_length);
             first = verify(line.s, line.n, " ", 0);
             if (first == NPOS) continue;
@@ -884,8 +922,9 @@ static void scan_file(size_t owner, const str* path, int fixed_form, int preproc
             start = label_end != NPOS && label_end < 5 ? 0 : 6;
             continuation = pending && first >= 5 && line.s[5] != ' ' && line.s[5] != '0';
             if (start == 0 || !continuation) {
-                if (pending) statements(owner, path, &pending_text, fixed, preprocessed, depth);
+                if (pending) statements(owner, home, &pending_text, fixed, depth);
                 cut(&pending_text, 0);
+                if (cooked) set(&begun, path->s, path->n);
                 quote = ' ';
                 pending = 1;
             }
@@ -909,33 +948,58 @@ static void scan_file(size_t owner, const str* path, int fixed_form, int preproc
                 }
             } else {
                 cut(&pending_text, 0);
+                if (cooked) set(&begun, path->s, path->n);
                 quote = ' ';
             }
             pending = append_code(&pending_text, &line, from, &quote, 1);
-            if (!pending) statements(owner, path, &pending_text, fixed, preprocessed, depth);
+            if (!pending) statements(owner, home, &pending_text, fixed, depth);
         }
     }
-    if (pending) statements(owner, path, &pending_text, fixed, preprocessed, depth);
+    if (pending) statements(owner, home, &pending_text, fixed, depth);
     free(data.s);
     free(line.s);
-    free(more.s);
     free(pending_text.s);
     free(origin.s);
+    free(begun.s);
 }
 
 /* ---- ordering ---- */
 
+/* source -> its place in an order without a cycle, NPOS if it is in none.
+ * NULL until the first source of each name leads to a cycle */
+static size_t* places = NULL;
+
 /* the source that provides a name: the asking source itself if it does
- * (several sources can include one module file), else the first one; NPOS if none */
+ * (several sources can include one module file), else the first one that does
+ * not have to wait for the asking one; NPOS if none */
 static size_t provider(const str* name, size_t asking) {
-    size_t pos = find_first(&provide_name, provides_sorted, name->s, name->n), k;
+    size_t pos = find_first(&provide_name, provides_sorted, name->s, name->n), k, found = NPOS;
     if (pos == NPOS) return NPOS;
     for (k = pos; k < provide_name.n; k++) {
-        size_t p = provides_sorted[k];
+        size_t p = provides_sorted[k], owner = provide_owner.v[p];
         if (compare(&provide_name.v[p], name->s, name->n) != 0) break;
-        if (provide_owner.v[p] == asking) return asking;
+        if (owner == asking) return asking;
+        if (found == NPOS && places != NULL && places[owner] < places[asking]) found = owner;
     }
-    return provide_owner.v[provides_sorted[pos]];
+    return found != NPOS ? found : provide_owner.v[provides_sorted[pos]];
+}
+
+/* gives a place to each source that has a source with a place for every name it needs */
+static void find_places(void) {
+    size_t n = 0, before, s, k;
+    places = (size_t*)grow(NULL, srcs.n * sizeof(size_t));
+    for (s = 0; s < srcs.n; s++) places[s] = NPOS;
+    do {
+        before = n;
+        for (s = 0; s < srcs.n; s++) {
+            if (places[s] != NPOS) continue;
+            for (k = first_need[s]; k < end_need[s]; k++) {
+                size_t d = provider(&need_name.v[k], s);
+                if (d != NPOS && d != s && places[d] == NPOS) break;
+            }
+            if (k == end_need[s]) places[s] = n++;
+        }
+    } while (n != before);
 }
 
 static void where(str* text, size_t p) {
@@ -994,6 +1058,15 @@ static void order_sources(void) {
                 size_t k = next[top - 1]++;
                 size_t dependency = provider(&need_name.v[k], node);
                 if (dependency == NPOS || dependency == node || state[dependency] == 2) continue;
+                if (state[dependency] == 1 && places == NULL) {
+                    /* another source may have the same module. start over with that one */
+                    find_places();
+                    memset(state, 0, n);
+                    sorted.n = 0;
+                    top = 0;
+                    root = NPOS; /* 0 after the ++ */
+                    continue;
+                }
                 if (state[dependency] == 1) {
                     size_t from = 0, s;
                     str chain = copy("modules depend on each other in a cycle: ", 41);
@@ -1045,8 +1118,8 @@ static void write_order(void) {
             append_z(&text, number);
         }
         for (i = first_provide[s]; i < end_provide[s]; i++) {
-            /* `parent:name` is a submodule: no source can `use` it */
-            if (find_char(provide_name.v[i].s, provide_name.v[i].n, ':', 0) != NPOS) continue;
+            /* `parent:name` is a submodule: no source can `use` it, but it has a file too */
+            if (find_char(provide_name.v[i].s, provide_name.v[i].n, ':', 0) != NPOS) append_z(&text, "sub");
             append_z(&text, "module ");
             append(&text, provide_name.v[i].s, provide_name.v[i].n);
             append_z(&text, "\n");
@@ -1097,9 +1170,8 @@ int main(int argc, char** argv) {
         first_need[i] = need_name.n;
         for (k = 0; k < included.n; k++) free(included.v[k].s);
         included.n = 0;
-        /* the compiler has joined the backslash lines of a text already */
-        scan_file(i, &srcs.v[i], is_fixed_form(&srcs.v[i]),
-                  texts.v[i].n == 0 && (cpp_everywhere || is_preprocessed(&srcs.v[i])), 0);
+        in_module = 0;
+        scan_file(i, &srcs.v[i], is_fixed_form(&srcs.v[i]), 0);
         end_provide[i] = provide_name.n;
         end_need[i] = need_name.n;
     }
