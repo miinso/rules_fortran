@@ -138,6 +138,17 @@ printf '%s\n' "src replaced/base" "module base" >> replaced/order
 run replaced 8 replaced/dep || fail "replaced: failed after a failure: $(cat replaced/log)"
 [ "$(cat replaced/out/user.mod)" = own ] || fail "replaced: the user read the module of the dep after a failure"
 
+# Scenario: a target replaces two modules of a dep
+# Given two sources that do so, each of which leaves a note when the other one runs
+# When the pass runs with up to 2 at a time
+# Then it succeeds, and no source left a note
+mkdir -p pair
+alone='mkdir pair/lock 2> /dev/null || echo > pair/note; sleep 0.3; rmdir pair/lock 2> /dev/null'
+for k in fluxes winds; do printf '%s; echo > "$out/%s.mod"\n' "$alone" $k > "pair/$k"; done
+printf '%s\n' "src pair/fluxes" "module fluxes" "src pair/winds" "module winds" > pair/order
+run pair 2 replaced/dep || fail "pair: failed: $(cat pair/log)"
+[ ! -e pair/note ] || fail "pair: the two ran at once"
+
 # Scenario: a replaced module does not hold up the rest
 # Given the two sources above that need each other to run
 # And a third source, whose module the dep has too
