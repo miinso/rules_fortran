@@ -155,7 +155,7 @@ params branches "src branches/b.f90"
 "$scanner" branches/params || fail "branches: scanner failed"
 [ "$(cat branches/order)" = "$(printf '%s\n' "src branches/b.f90" "module fast" "module slow")" ] || fail "branches: order was $(cat branches/order)"
 
-# Scenario: an #include in a source that is not preprocessed
+# Scenario: an #include in a source without a text
 # Given a source with an #include of a file with a module, which flang reads in any source
 # And an earlier source that uses the module
 # When the scanner runs
@@ -183,7 +183,7 @@ if kill $pid 2> /dev/null; then fail "self: it still ran after ten seconds"; fi
 wait $pid 2> /dev/null
 [ "$(grep '^N ' self/dump)" = "N deep" ] || fail "self: needs were $(grep '^N ' self/dump)"
 
-# Scenario: a #define over two lines in a source that is not preprocessed
+# Scenario: a #define over two lines in a source without a text
 # Given a source with a #define that goes on in the next line, which reads like a module
 # When the scanner runs
 # Then it has the module behind the #define alone
